@@ -1,0 +1,39 @@
+# =============================================================================
+#  TVRecorder-Proxmox – Dispatcharr (AIO) + Jellyfin
+#  Wird vom Installer nach /opt/tvrecorder/docker-compose.yml kopiert.
+#  Daneben liegt .env (DISPATCHARR_PORT, JELLYFIN_PORT, TZ).
+#  Relative Bind-Mounts werden von Docker Compose relativ zum Compose-Ordner
+#  (/opt/tvrecorder) aufgelöst.
+# =============================================================================
+name: tvrecorder
+
+services:
+  dispatcharr:
+    image: ghcr.io/dispatcharr/dispatcharr:latest
+    container_name: dispatcharr
+    restart: unless-stopped
+    ports:
+      - "${DISPATCHARR_PORT:-9191}:${DISPATCHARR_PORT:-9191}"
+    environment:
+      TZ: "${TZ:-Europe/Berlin}"
+      DISPATCHARR_ENV: aio
+      DISPATCHARR_PORT: "${DISPATCHARR_PORT:-9191}"
+      REDIS_HOST: localhost
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      DISPATCHARR_LOG_LEVEL: info
+    volumes:
+      - ./data/dispatcharr:/data
+      - ./recordings:/data/recordings
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    ports:
+      - "${JELLYFIN_PORT:-8096}:8096"
+    environment:
+      TZ: "${TZ:-Europe/Berlin}"
+    volumes:
+      - ./data/jellyfin/config:/config
+      - ./data/jellyfin/cache:/cache
+      - ./recordings:/media/recordings:ro
