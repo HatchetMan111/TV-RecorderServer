@@ -1,5 +1,7 @@
 # 📺 TVRecorder-Proxmox
 
+**Repository:** [github.com/HatchetMan111/TV-RecorderServer](https://github.com/HatchetMan111/TV-RecorderServer)
+
 Selbst gehosteter TV-Recorder als **Proxmox-LXC**: ein One-Click-Installer für
 **[Dispatcharr](https://github.com/Dispatcharr/Dispatcharr)** (Live-TV/IPTV-Proxy,
 EPG, DVR mit Timern, Serienregeln, Comskip und Catch-up) zusammen mit
@@ -43,13 +45,13 @@ erreichbar sein (LAN/VPN oder Reverse Proxy mit HTTPS davor).
 ## Installation (One-Liner auf dem Proxmox-Host)
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TVRecorder-Proxmox/main/install/tvrecorder.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)"
 ```
 
 Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TVRecorder-Proxmox/main/install/tvrecorder.sh)" -- \
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)" -- \
   --id 250 --hostname tvrecorder --cores 4 --memory 4096 --rootfs 24 \
   --recordings-path /srv/tvaufnahmen
 ```
@@ -84,9 +86,9 @@ EPG vor, startet beide Container und prüft die HTTP-Bereitschaft.
 ### Update / Status / Deinstallieren
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TVRecorder-Proxmox/main/install/tvrecorder.sh)" -- --update
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TVRecorder-Proxmox/main/install/tvrecorder.sh)" -- --status
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TVRecorder-Proxmox/main/install/tvrecorder.sh)" -- --uninstall
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)" -- --update
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)" -- --status
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)" -- --uninstall
 ```
 
 - `--update` lädt die neuesten Images (`docker compose pull`) und schreibt
@@ -230,7 +232,7 @@ Fehlerpfade. Voraussetzung: `bash`, `unshare`, `python3` mit PyYAML.
 Projektstruktur:
 
 ```
-TVRecorder-Proxmox/
+TV-RecorderServer/
 ├── install/tvrecorder.sh        # Host-Installer (One-Liner, CLI)
 ├── install/tvrecorder-inner.sh  # Setup im LXC (Docker, Compose, Health)
 ├── deploy/docker-compose.yml    # Dispatcharr (AIO) + Jellyfin

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  📺 TVRecorder-Proxmox – One-Click-Installer (Proxmox VE)
-#  https://github.com/HatchetMan111/TVRecorder-Proxmox
+#  https://github.com/HatchetMan111/TV-RecorderServer
 #
 #  Selbst gehosteter TV-Recorder-Stack als Proxmox-LXC:
 #    • Dispatcharr (AIO) – IPTV-Proxy, M3U/Xtream, XMLTV-EPG, DVR mit
@@ -14,7 +14,7 @@
 #  /opt/tvrecorder (Aufnahmen optional auf einen Host-Pfad gemountet).
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TVRecorder-Proxmox/main/install/tvrecorder.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)"
 #
 #  Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 #    ... " --id 250 --memory 4096 --cores 4 --recordings-path /srv/tvaufnahmen
@@ -44,7 +44,7 @@ fi
 APP_NAME="tvrecorder"
 CT_HOSTNAME="tvrecorder"
 REPO_OWNER="HatchetMan111"
-REPO_NAME="TVRecorder-Proxmox"
+REPO_NAME="TV-RecorderServer"
 REPO_BRANCH="main"
 RAW_URL="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${REPO_BRANCH}/install/tvrecorder.sh"
 ONE_LINER="bash -c \"\$(wget -qLO - ${RAW_URL})\""
