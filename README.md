@@ -178,6 +178,154 @@ Zwei Wege:
      **XMLTV** als Guide-Quelle mit der XMLTV-URL.
    - Alternativ HDHomeRun-Tuner mit der HDHR-URL.
 
+## Produktiv einrichten
+
+Die Schritte oben bringen den Stack zum Laufen. Für den dauerhaften Betrieb
+gilt zusätzlich die folgende Checkliste – am besten schon bei der Installation
+mitdenken.
+
+### 1. Netz, Speicher und Ressourcen
+
+- **Feste IP-Adresse:** über `--ip 10.120.1.50/24` installieren oder im Router
+  eine DHCP-Reservierung für die CT-MAC setzen. Jellyfin-Clients und
+  Player-URLs bleiben dann stabil; nach einem IP-Wechsel die URLs in den
+  Clients aktualisieren. Die IP steht auch im Installer-Abschluss und in
+  `--status`.
+- **Aufnahmen auf eigenen Speicher:** Das Rootfs (20 GB) reicht nur für Apps
+  und Datenbank. Für Aufnahmen `--recordings-path /srv/tvaufnahmen` (oder einen
+  großen Storage-Mount des Hosts) setzen. Der Installer legt den Ordner an,
+  setzt die Rechte für den unprivileged LXC (uid 100000) und mountet ihn nach
+  `/opt/tvrecorder/recordings`; der Host-Pfad bleibt beim Uninstall erhalten.
+  Faustregel: **1 h HD-Aufnahme ≈ 1,5–4 GB** – für 100 h also 200–400 GB
+  einplanen. Der Pfad darf nicht auf einem fast vollen Host-Rootfs liegen.
+- **Zeit & Zeitzone:** Der Proxmox-Host muss per NTP synchron sein (Timer und
+  EPG hängen an der Uhrzeit); Zeitzone setzt der Installer auf
+  `Europe/Berlin` (`--tz` änderbar).
+- **Ressourcen:** Default 4 Cores / 4096 MB RAM reichen für den Start und
+  einzelne Aufnahmen. Für parallele Aufnahmen, Transcoding und Comskip mehr
+  einplanen, z. B. vor dem Start `--memory 6144 --cores 4` oder später
+  `pct set <CT-ID> --memory 6144` (Änderung wirkt nach Neustart des CT).
+- **Statische Quellen statt Zufalls-Playlist:** Für den Dauerbetrieb eine
+  eigene, legale M3U-/Xtream-Playlist (Provider) eintragen oder die
+  iptv-org-Liste nur mit den wirklich benötigten Gruppen betreiben – das
+  reduziert Last und macht EPG-Zuordnung und Senderliste stabiler.
+
+### 2. Dispatcharr produktiv konfigurieren
+
+1. **Benutzer & Rechte:** Admin-Konto anlegen und pro Person eigene Konten
+   verwenden. DVR-Rechte je Benutzer auf *None / View / Manage* setzen;
+   Admin nur für die Verwaltung. Keine gemeinsamen Passwörter.
+2. **Quellen & Aktualisierung:** M3U-/Xtream-Accounts und EPG-Quellen im
+   **M3U & EPG Manager** anlegen. Beim M3U-Account einen Refresh-Zeitplan
+   (Intervall oder Cron, z. B. täglich) setzen, für EPG-Quellen einen
+   regelmäßigen Refresh (z. B. alle 12 h) und – bei mehreren Quellen – eine
+   Priorität. Nach Änderungen an der Playlist **Save and Refresh** ausführen.
+3. **Sender & EPG:** Nur benötigte Gruppen aktivieren (Performance). Unter
+   **Channels** Sender synchronisieren, sortieren/nummerieren und das
+   EPG-Mapping prüfen; fehlende Zuordnungen manuell setzen. Im **TV Guide**
+   die Abdeckung mehrerer Tage kontrollieren.
+4. **DVR-Einstellungen (System → DVR):**
+   - Start früher (z. B. 1–2 min) und Ende später (z. B. 3–5 min),
+   - Output-Profil: leer lassen = Pass-through (spart CPU, beste Qualität),
+   - **Comskip** nur aktivieren, wenn CPU-Reserve vorhanden ist,
+   - Pfad-Template z. B.
+     `{show}/Staffel {season}/{show} - S{season}E{episode} - {sub_title}`.
+5. **Testaufnahme:** Im TV Guide eine 2–3-minütige Sendung eines
+   ÖR-Senders als **One-time** planen, im DVR-Bereich ansehen bzw. die Datei
+   im Aufnahmeordner prüfen; danach eine Serienregel anlegen und kontrollieren,
+   ob Folgeaufnahmen erscheinen. Laufende Aufnahmen lassen sich bereits im
+   DVR-Bereich abspielen.
+6. **Netzwerkzugriff (System → Network Access):** M3U-/EPG-/HDHR-/Stream-/
+   XC-Endpunkte und UI auf LAN/VPN-CIDRs beschränken (z. B.
+   `10.120.1.0/24`); `0.0.0.0/0` vermeiden. Für Clients ggf. einen Benutzer
+   mit **XC-Passwort** oder **API-Key** anlegen statt Admin-Zugangsdaten zu
+   verteilen.
+7. **Backup in Dispatcharr:** System → **Backup & Restore**: eigenes Backup
+   mit Cron (z. B. `0 3 * * *`) und Retention > 0 einrichten; die Backups
+   zusätzlich außerhalb des Containers sichern. **Catch-up** nur einschalten,
+   wenn der Provider ein Archiv mitbringt.
+
+### 3. Jellyfin produktiv konfigurieren
+
+1. Setup-Assistent abschließen, eigenes Admin-Konto und pro Person eigene
+   Benutzer anlegen. **Fernzugriff** deaktivieren, wenn nur LAN/VPN genutzt
+   wird; kein UPnP/Port-Forwarding.
+2. Bibliothek **Aufnahmen** auf `/media/recordings` einrichten,
+   Metadaten-Sprache Deutsch wählen und die **Echtzeitüberwachung** der
+   Bibliothek aktivieren, damit neue Aufnahmen automatisch auftauchen. Wenn
+   eine Datei fehlt: Bibliothek manuell scannen.
+3. Optional **Live-TV**: M3U-Tuner + XMLTV-Guide-URL von der
+   Dispatcharr-Channels-Seite eintragen (Stream-Limit `0`, Dispatcharr regelt
+   die Limits) bzw. den HDHR-Tuner nutzen; Sender zuordnen und EPG-Refresh
+   planen.
+4. **Hardware-Transcoding (optional):** Ohne GPU läuft Transcoding per CPU –
+   für einen reinen Aufnahme-/Abspielbetrieb meist ausreichend. Wer Intel
+   QSV/VAAPI nutzen will:
+   - im LXC auf dem Host `/dev/dri` durchreichen (in `/etc/pve/lxc/<ID>.conf`
+     `lxc.cgroup2.devices.allow: c 226:* rwm` und
+     `lxc.mount.entry: /dev/dri dev/dri none bind,optional,create=dir`,
+     danach CT neu starten),
+   - in `/opt/tvrecorder/docker-compose.yml` bei `dispatcharr`/`jellyfin`
+     `devices: ["/dev/dri:/dev/dri"]` ergänzen und den Stack neu starten.
+     **Achtung:** `--update` schreibt die Compose-Datei neu – die Ergänzung
+     muss danach erneut eingetragen werden.
+   - Die Warnung „No GPU acceleration devices detected“ in den
+     Dispatcharr-Logs ist ohne diese Einrichtung normal und harmlos.
+5. **Clients:** Fire TV, Android-TV, Smart-TV-Apps oder Web-Browser auf die
+   feste CT-IP zeigen lassen; für HTTPS von außen einen Reverse Proxy
+   (Caddy/nginx/Nginx Proxy Manager) mit TLS davorsetzen.
+
+### 4. Sicherheit & Fernzugriff
+
+- **Keine Ports direkt ins Internet** weiterleiten (weder 9191 noch 8096).
+  Zugriff über LAN, WireGuard/Tailscale oder einen Reverse Proxy mit HTTPS
+  und Authentifizierung.
+- **Dispatcharr Network Access** und **Jellyfin-Fernzugriff** restriktiv
+  halten; bei Betrieb hinter einem Reverse Proxy `DISPATCHARR_TRUSTED_PROXIES`
+  nur setzen, wenn Proxy-Header-Authentifizierung verwendet wird.
+- Bei geändertem Dispatcharr-Port den Installer mit `--update --port <n>`
+  laufen lassen, damit `.env`, `DISPATCHARR_PORT` und URL-Erzeugung konsistent
+  bleiben.
+- Optional die Proxmox-Firewall für den CT aktivieren und nur 9191/8096 aus
+  dem LAN erlauben.
+
+### 5. Updates, Backup & Monitoring
+
+- **Update:** regelmäßig auf dem Host
+  `bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)" -- --update`
+  ausführen – zieht neue Images, schreibt Compose/.env neu, startet bei
+  Bedarf um; `/opt/tvrecorder/data` und Aufnahmen bleiben erhalten. Vorher
+  Proxmox-Backup/Snapshot anlegen, danach `--status` und eine Test-Wiedergabe
+  prüfen.
+- **Backup:** Proxmox-Backup des LXC (enthält `/opt/tvrecorder/data` und
+  Rootfs-Aufnahmen) plus separate Sicherung des Aufnahme-Pfads; zusätzlich
+  Dispatcharr-Backup (System) und die Jellyfin-Konfiguration unter
+  `/opt/tvrecorder/data/jellyfin` sichern. Restore einmal testen.
+- **Monitoring:** `--status` liefert Container-, IP- und HTTP-Status;
+  bei Problemen `pct exec <CT-ID> -- docker compose -f /opt/tvrecorder/docker-compose.yml logs --tail 80 <service>`.
+  Speicherplatz des Aufnahme-Pfads überwachen (voll = fehlgeschlagene
+  Aufnahmen), EPG-/M3U-Refresh im Blick behalten. Dispatcharr hat (Stand Doku)
+  keine automatische Aufbewahrungsfrist – alte Aufnahmen selbst löschen oder
+  archivieren.
+- **Autostart:** `onboot=1`, `restart: unless-stopped` und die
+  systemd-Unit `tvrecorder-stack.service` sind ab Werk aktiv. Nach einem
+  Reboot des Hosts/CT dauert es ca. 1–3 Minuten, bis Dispatcharr wieder
+  antwortet (`--status`).
+
+### 6. Go-Live-Checkliste
+
+- [ ] Feste IP / DHCP-Reservierung gesetzt
+- [ ] Aufnahme-Storage (`--recordings-path`) mit ausreichend Platz, Backup davon
+- [ ] Admin- und Benutzerkonten mit starken Passwörtern
+- [ ] M3U/Xtream + EPG eingebunden, Refresh-Zeitpläne gesetzt
+- [ ] EPG im TV-Guide geprüft, Senderzuordnung korrigiert
+- [ ] DVR: Vor-/Nachlauf, Output-Profil, Comskip, Pfad-Template konfiguriert
+- [ ] Testaufnahme erstellt und in Jellyfin/DVR abgespielt
+- [ ] Jellyfin-Bibliothek `/media/recordings` + Echtzeitüberwachung aktiv
+- [ ] Network Access eingeschränkt, Jellyfin-Fernzugriff aus
+- [ ] Backup-Plan eingerichtet und Restore getestet
+- [ ] `--status` grün, Reboot-Test erfolgreich
+
 ## Datenpfade & Backup
 
 | Im Container | Auf dem Host (Standard) | Inhalt |
