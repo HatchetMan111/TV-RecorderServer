@@ -112,7 +112,7 @@ reset_state() { # frischer CT-Zustand für den nächsten Case
     rm -f "$HS"/ct_*.status "$HS"/ct_*.create "$HS"/ct_*.hostname "$HS"/ct_*.dhcp "$HS"/ct_*.mp0
     rm -f "$HS"/*_fail "$HS"/*_down "$HS"/inner_nomarker "$HS"/stack_up "$HS"/enabled_units \
           "$HS"/docker_active "$HS"/template_downloaded "$HS"/pveam_empty "$HS"/nextid \
-          "$HS"/no_thin "$HS"/pvesm_fail "$HS"/raw_fail
+          "$HS"/no_thin "$HS"/pvesm_fail "$HS"/raw_fail "$HS"/epg_doh_only
     rm -rf "$HS/templates" "${MOCKROOT:?}"/*
     mkdir -p "$MOCKROOT/etc/systemd/system" "$MOCKROOT/var/log" "$MOCKROOT/root" "$MOCKROOT/opt"
     printf 'VERSION_CODENAME=trixie\n' > "$MOCKROOT/etc/os-release"
@@ -417,7 +417,12 @@ case "$url" in
         printf '#EXTM3U\n#EXTINF:-1 tvg-id="DasErste.de",Das Erste\nhttp://example.invalid/ard.m3u8\n' > "$outfile"
         exit 0 ;;
     *epgshare01.online*)
-        [[ -f "$HS/epg_fail" ]] && exit 22
+        if [[ "$*" == *"--doh-url"* ]]; then
+            [[ -f "$HS/epg_fail" || -f "$HS/epg_doh_fail" ]] && exit 22
+            printf 'MOCK-EPG-GZIP' > "$outfile"
+            exit 0
+        fi
+        [[ -f "$HS/epg_fail" || -f "$HS/epg_doh_only" ]] && exit 22
         printf 'MOCK-EPG-GZIP' > "$outfile"
         exit 0 ;;
 esac
@@ -969,6 +974,15 @@ assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-de.m3u"
 assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
 assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-de.m3u.tmp"
 assert_out "INSTALLATION ERFOLGREICH"
+
+t "EPG per DoH-Fallback (System-DNS blockiert)"
+reset_state
+touch "$HS/epg_doh_only"
+run_case timeout 60 "$MK/mock-runner.sh"
+assert_exit 0 "$LAST_RC"
+assert_out "System-DNS blockiert – EPG per DoH-Fallback geladen"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
 
 t "Einzeiler-Form ( $0-Fallback & -- Trenner )"
 reset_state

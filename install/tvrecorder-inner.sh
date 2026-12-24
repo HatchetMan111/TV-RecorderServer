@@ -99,25 +99,44 @@ EOF
     ok "Datenverzeichnisse + docker-compose.yml + .env geschrieben unter ${APP_DIR}"
 }
 
+download_source() { # URL ZIEL MAXTIME → 0=normal, 2=DoH-Fallback, 1=fehlgeschlagen
+    local url="$1" dest="$2" max="$3"
+    local tmp="${dest}.tmp"
+    if curl -fsSL --retry 2 --connect-timeout 10 --max-time "$max" -o "$tmp" "$url" 2>/dev/null \
+       && [ -s "$tmp" ]; then
+        mv "$tmp" "$dest"
+        return 0
+    fi
+    rm -f "$tmp"
+    # LAN-DNS-Filter (liefert 0.0.0.0) → zweiter Versuch über Cloudflare-DoH
+    if curl -fsSL --doh-url https://cloudflare-dns.com/dns-query --retry 1 \
+           --connect-timeout 10 --max-time "$max" -o "$tmp" "$url" 2>/dev/null \
+       && [ -s "$tmp" ]; then
+        mv "$tmp" "$dest"
+        return 2
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
 preseed_sources() {
     # Best effort: schlägt ein Download fehl, läuft das Setup trotzdem weiter.
-    if curl -fsSL --retry 2 --connect-timeout 10 --max-time 90 \
-        -o "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u.tmp" "$M3U_URL" 2>/dev/null \
-       && [ -s "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u.tmp" ]; then
-        mv "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u.tmp" "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u"
+    local rc=0
+    rc=0
+    download_source "$M3U_URL" "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u" 90 || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+        [ "$rc" -eq 2 ] && warn "System-DNS blockiert – M3U per DoH-Fallback geladen"
         ok "M3U vorgeladen: /data/m3us/iptv-org-de.m3u"
     else
-        rm -f "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u.tmp"
         warn "M3U (iptv-org DE) nicht ladbar – später im Dispatcharr-UI eintragen: ${M3U_URL}"
     fi
 
-    if curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 \
-        -o "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz.tmp" "$EPG_URL" 2>/dev/null \
-       && [ -s "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz.tmp" ]; then
-        mv "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz.tmp" "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz"
+    rc=0
+    download_source "$EPG_URL" "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz" 120 || rc=$?
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+        [ "$rc" -eq 2 ] && warn "System-DNS blockiert – EPG per DoH-Fallback geladen"
         ok "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
     else
-        rm -f "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz.tmp"
         warn "EPG (epgshare DE1) nicht ladbar – später im Dispatcharr-UI eintragen: ${EPG_URL}"
     fi
 }
@@ -129,7 +148,7 @@ pull_images() {
 
     local attempt pulled=0
     for attempt in 1 2 3; do
-        if docker compose -f "$COMPOSE_FILE" pull; then
+        if docker compose -f "$COMPOSE_FILE" pull --quiet; then
             pulled=1
             break
         fi

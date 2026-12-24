@@ -120,6 +120,12 @@ Der Installer legt zwei Dateien im Dispatcharr-Datenbereich ab:
 - `/data/m3us/iptv-org-de.m3u` (iptv-org Deutschland-Playlist)
 - `/data/epgs/epg_ripper_DE1.xml.gz` (epgshare01 XMLTV Deutschland)
 
+Falls der lokale DNS `epgshare01.online` blockiert (z. B. FilterDNS liefert
+`0.0.0.0`), versucht der Installer automatisch einen zweiten Download über
+Cloudflare-DoH (`--doh-url`). Schlägt auch das fehl, läuft das Setup mit einer
+Warnung weiter – die EPG-URL kann dann jederzeit manuell im UI eingetragen
+werden.
+
 Zwei Wege:
 
 **A) Auto-Import (empfohlen)**
