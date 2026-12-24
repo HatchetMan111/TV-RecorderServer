@@ -501,7 +501,7 @@ verify_installation() {
 
   code=""
   for _ in $(seq 1 20); do
-    code="$(pct exec "$id" -- curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:${WEB_PORT}/" 2>/dev/null || true)"
+    code="$(pct exec "$id" -- curl -s -o /dev/null -w '%{http_code}' -m 8 "http://127.0.0.1:${WEB_PORT}/" 2>/dev/null || true)"
     [[ "$code" =~ ^(200|301|302|303|307|308)$ ]] && break
     sleep 1
   done
@@ -515,7 +515,7 @@ verify_installation() {
 
   code=""
   for _ in $(seq 1 20); do
-    code="$(pct exec "$id" -- curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:${JELLYFIN_PORT}/health" 2>/dev/null || true)"
+    code="$(pct exec "$id" -- curl -s -o /dev/null -w '%{http_code}' -m 8 "http://127.0.0.1:${JELLYFIN_PORT}/health" 2>/dev/null || true)"
     [ "$code" = "200" ] && break
     sleep 1
   done
@@ -686,7 +686,7 @@ do_update() {
 
 http_code_from_ct() { # CT-ID URL
   local id=$1 url=$2
-  pct exec "$id" -- curl -s -o /dev/null -w '%{http_code}' -m 5 "$url" 2>/dev/null || true
+  pct exec "$id" -- curl -s -o /dev/null -w '%{http_code}' -m 8 "$url" 2>/dev/null || true
 }
 
 do_status() {
