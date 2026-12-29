@@ -425,6 +425,11 @@ case "$url" in
         [[ -f "$HS/epg_fail" || -f "$HS/epg_doh_only" ]] && exit 22
         printf 'MOCK-EPG-GZIP' > "$outfile"
         exit 0 ;;
+    http://*|https://*)
+        if [[ -n "$outfile" ]]; then
+            printf 'MOCK-CUSTOM %s\n' "$url" > "$outfile"
+        fi
+        exit 0 ;;
 esac
 exit 0
 EOF
@@ -645,6 +650,9 @@ assert_exit 0 "$LAST_RC"
 assert_out "TVRecorder-Proxmox – One-Click-Installer"
 assert_out "--jellyfin-port"
 assert_out "--recordings-path"
+assert_out "--countries"
+assert_out "--m3u-url"
+assert_out "--epg-url"
 run_case timeout 60 "$MK/mock-runner.sh" --bogus
 assert_exit 1 "$LAST_RC"
 assert_out "Unbekannte Option: --bogus"
@@ -675,6 +683,18 @@ run_case timeout 60 "$MK/mock-runner.sh" --tz "Europe/Berlin;rm"
 assert_exit 1 "$LAST_RC"; assert_out "Ungültige Zeitzone"
 run_case timeout 60 "$MK/mock-runner.sh" --swap abc
 assert_exit 1 "$LAST_RC"; assert_out "Ungültiger numerischer Wert"
+run_case timeout 60 "$MK/mock-runner.sh" --countries deu
+assert_exit 1 "$LAST_RC"; assert_out "Ungültiger Ländercode: 'deu'"
+run_case timeout 60 "$MK/mock-runner.sh" --countries world,de
+assert_exit 1 "$LAST_RC"; assert_out "Ungültiger Ländercode: 'world'"
+run_case timeout 60 "$MK/mock-runner.sh" --countries ""
+assert_exit 1 "$LAST_RC"; assert_out "Leere Länderliste"
+run_case timeout 60 "$MK/mock-runner.sh" --m3u-url ftp://example.test/list.m3u
+assert_exit 1 "$LAST_RC"; assert_out "Ungültige M3U-URL Nr. 1"
+run_case timeout 60 "$MK/mock-runner.sh" --m3u-url ""
+assert_exit 1 "$LAST_RC"; assert_out "Ungültige M3U-URL Nr. 1"
+run_case timeout 60 "$MK/mock-runner.sh" --epg-url "https://example.test/a b.xml"
+assert_exit 1 "$LAST_RC"; assert_out "Ungültige EPG-URL Nr. 1"
 
 t "Ohne Proxmox (pct fehlt)"
 reset_state
@@ -836,6 +856,7 @@ assert_out "Container:   214 (tvrecorder)"
 assert_out "Status:      running"
 assert_out "Dispatcharr: http://10.120.5.42:9191  (HTTP 200)"
 assert_out "Jellyfin:    http://10.120.5.42:8096  (HTTP 200)"
+assert_out "Quellen:     iptv-org=de, eigene M3U: 0, eigene EPG: 0"
 assert_out "dispatcharr running"
 assert_out "jellyfin running"
 
@@ -983,6 +1004,155 @@ assert_exit 0 "$LAST_RC"
 assert_out "System-DNS blockiert – EPG per DoH-Fallback geladen"
 assert_out "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+
+t "Mehrere Länder (--countries DE, at,de,ch)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries "DE, at,de,ch"
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-de.m3u"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-at.m3u"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-ch.m3u"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_AT1.xml.gz"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_CH1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-de.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-at.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-ch.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AT1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_CH1.xml.gz"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^IPTV_COUNTRIES=de,at,ch$"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.preseed-manifest" "m3us/iptv-org-at.m3u"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.preseed-manifest" "epgs/epg_ripper_CH1.xml.gz"
+assert_calls 1 "pct create 214"
+
+t "EPG-Sonderkürzel (gb→UK1, us→US2)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries gb,us
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-gb.m3u"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-us.m3u"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_UK1.xml.gz"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_US2.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_UK1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_US2.xml.gz"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+
+t "Weltliste (--countries world)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries world
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-world.m3u"
+assert_out "Weltliste geladen"
+assert_out "kein automatisches EPG"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-world.m3u"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-de.m3u"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^IPTV_COUNTRIES=world$"
+
+t "Keine iptv-org-Vorbelegung (--countries none)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none
+assert_exit 0 "$LAST_RC"
+assert_out "iptv-org-Vorbelegung deaktiviert"
+assert_out "Keine M3U-/EPG-Dateien vorgeladen"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-de.m3u"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^IPTV_COUNTRIES=none$"
+
+t "Eigene M3U-/EPG-URLs (mehrfach, ohne URL-Leak)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none \
+    --m3u-url https://custom.example/list1.m3u \
+    --m3u-url https://custom.example/list2.m3u \
+    --epg-url https://custom.example/epg.xml.gz
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/custom-m3u-1.m3u"
+assert_out "M3U vorgeladen: /data/m3us/custom-m3u-2.m3u"
+assert_out "EPG vorgeladen: /data/epgs/custom-epg-1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/custom-m3u-1.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/custom-m3u-2.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/custom-epg-1.xml.gz"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_M3U_URLS=https://custom.example/list1.m3u|https://custom.example/list2.m3u"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_EPG_URLS=https://custom.example/epg.xml.gz"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.preseed-manifest" "epgs/custom-epg-1.xml.gz"
+assert_no_out "https://custom.example"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-de.m3u"
+
+t "Unbekanntes Land → M3U ja, EPG-Warnung"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries xx
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-xx.m3u"
+assert_out "Kein automatisches EPG für Land 'xx' bekannt"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-xx.m3u"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_XX1.xml.gz"
+
+t "Update übernimmt gespeicherte Quellen aus .env"
+reset_state
+echo "214 running tvrecorder" >> "$HS/ct_list"; echo "running" > "$HS/ct_214.status"; echo "tvrecorder" > "$HS/ct_214.hostname"
+mkdir -p "$MOCKROOT/opt/tvrecorder"
+cat > "$MOCKROOT/opt/tvrecorder/.env" <<'EOF'
+DISPATCHARR_PORT=9191
+JELLYFIN_PORT=8096
+TZ=Europe/Berlin
+IPTV_COUNTRIES=de,at
+CUSTOM_M3U_URLS=https://custom.example/persist.m3u
+CUSTOM_EPG_URLS=https://custom.example/guide.xml.gz
+EOF
+run_case timeout 60 "$MK/mock-runner.sh" --update
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-de.m3u"
+assert_out "M3U vorgeladen: /data/m3us/iptv-org-at.m3u"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
+assert_out "EPG vorgeladen: /data/epgs/epg_ripper_AT1.xml.gz"
+assert_out "M3U vorgeladen: /data/m3us/custom-m3u-1.m3u"
+assert_out "EPG vorgeladen: /data/epgs/custom-epg-1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-at.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AT1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/custom-m3u-1.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/custom-epg-1.xml.gz"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "IPTV_COUNTRIES=de,at"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_M3U_URLS=https://custom.example/persist.m3u"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_EPG_URLS=https://custom.example/guide.xml.gz"
+assert_calls_eq 0 "pct create"
+
+t "Quellenwechsel + Manifest-Cleanup (Aufnahmen/fremde Dateien bleiben)"
+reset_state
+echo "214 running tvrecorder" >> "$HS/ct_list"; echo "running" > "$HS/ct_214.status"; echo "tvrecorder" > "$HS/ct_214.hostname"
+BASE="$MOCKROOT/opt/tvrecorder"
+mkdir -p "$BASE/data/dispatcharr/m3us" "$BASE/data/dispatcharr/epgs" "$BASE/recordings"
+printf 'DISPATCHARR_PORT=9191\nJELLYFIN_PORT=8096\nTZ=Europe/Berlin\nIPTV_COUNTRIES=de,at\n' > "$BASE/.env"
+echo old > "$BASE/data/dispatcharr/m3us/iptv-org-de.m3u"
+echo old > "$BASE/data/dispatcharr/m3us/iptv-org-at.m3u"
+echo old > "$BASE/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+echo old > "$BASE/data/dispatcharr/epgs/epg_ripper_AT1.xml.gz"
+echo fremd > "$BASE/data/dispatcharr/m3us/meine-liste.m3u"
+echo bleibt > "$BASE/data/dispatcharr/aufnahme-bleibt.txt"
+echo video > "$BASE/recordings/aufnahme.ts"
+printf 'm3us/iptv-org-de.m3u\nm3us/iptv-org-at.m3u\nepgs/epg_ripper_DE1.xml.gz\nepgs/epg_ripper_AT1.xml.gz\n' > "$BASE/.preseed-manifest"
+run_case timeout 60 "$MK/mock-runner.sh" --update --countries it
+assert_exit 0 "$LAST_RC"
+assert_out "Alte vorgeladene Datei entfernt: /data/m3us/iptv-org-de.m3u"
+assert_out "Alte vorgeladene Datei entfernt: /data/epgs/epg_ripper_DE1.xml.gz"
+assert_no_file "$BASE/data/dispatcharr/m3us/iptv-org-de.m3u"
+assert_no_file "$BASE/data/dispatcharr/m3us/iptv-org-at.m3u"
+assert_no_file "$BASE/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+assert_no_file "$BASE/data/dispatcharr/epgs/epg_ripper_AT1.xml.gz"
+assert_file "$BASE/data/dispatcharr/m3us/iptv-org-it.m3u"
+assert_file "$BASE/data/dispatcharr/epgs/epg_ripper_IT1.xml.gz"
+assert_file "$BASE/data/dispatcharr/m3us/meine-liste.m3u"
+assert_file "$BASE/data/dispatcharr/aufnahme-bleibt.txt"
+assert_file "$BASE/recordings/aufnahme.ts"
+assert_fcontains "$BASE/.preseed-manifest" "m3us/iptv-org-it.m3u"
+assert_fcontains "$BASE/.preseed-manifest" "epgs/epg_ripper_IT1.xml.gz"
+if /bin/grep -qE 'iptv-org-(de|at)|epg_ripper_(DE1|AT1)' "$BASE/.preseed-manifest"; then
+    fail "Manifest enthält alte Quellen"
+else
+    pass "Manifest ohne alte Quellen"
+fi
+assert_fcontains "$BASE/.env" "IPTV_COUNTRIES=it"
+assert_calls_eq 0 "pct create"
 
 t "Einzeiler-Form ( $0-Fallback & -- Trenner )"
 reset_state

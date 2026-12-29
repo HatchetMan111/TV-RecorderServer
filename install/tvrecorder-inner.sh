@@ -23,8 +23,12 @@ DISPATCHARR_DATA="${APP_DIR}/data/dispatcharr"
 JELLYFIN_DATA="${APP_DIR}/data/jellyfin"
 RECORDINGS_DIR="${APP_DIR}/recordings"
 
-M3U_URL="https://iptv-org.github.io/iptv/countries/de.m3u"
-EPG_URL="https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz"
+IPTV_COUNTRIES="${IPTV_COUNTRIES:-de}"
+CUSTOM_M3U_URLS="${CUSTOM_M3U_URLS:-}"
+CUSTOM_EPG_URLS="${CUSTOM_EPG_URLS:-}"
+IPTV_ORG_BASE="https://iptv-org.github.io/iptv"
+EPGSHARE_BASE="https://epgshare01.online/epgshare01"
+PRESEED_MANIFEST="${APP_DIR}/.preseed-manifest"
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -94,6 +98,9 @@ write_config() {
 DISPATCHARR_PORT=${APP_PORT}
 JELLYFIN_PORT=${JF_PORT}
 TZ=${TZ_NAME}
+IPTV_COUNTRIES=${IPTV_COUNTRIES}
+CUSTOM_M3U_URLS=${CUSTOM_M3U_URLS}
+CUSTOM_EPG_URLS=${CUSTOM_EPG_URLS}
 EOF
     chmod 600 "$ENV_FILE"
     ok "Datenverzeichnisse + docker-compose.yml + .env geschrieben unter ${APP_DIR}"
@@ -119,25 +126,224 @@ download_source() { # URL ZIEL MAXTIME → 0=normal, 2=DoH-Fallback, 1=fehlgesch
     return 1
 }
 
-preseed_sources() {
-    # Best effort: schlägt ein Download fehl, läuft das Setup trotzdem weiter.
-    local rc=0
-    rc=0
-    download_source "$M3U_URL" "${DISPATCHARR_DATA}/m3us/iptv-org-de.m3u" 90 || rc=$?
+OLD_MANIFEST=()
+MANAGED_FILES=()
+
+load_old_manifest() {
+    OLD_MANIFEST=()
+    [ -f "$PRESEED_MANIFEST" ] || return 0
+    local rel
+    while IFS= read -r rel || [ -n "$rel" ]; do
+        [ -n "$rel" ] && OLD_MANIFEST+=("$rel")
+    done < "$PRESEED_MANIFEST"
+}
+
+is_managed() { # REL
+    local needle="$1" rel
+    for rel in ${MANAGED_FILES[@]+"${MANAGED_FILES[@]}"}; do
+        [ "$rel" = "$needle" ] && return 0
+    done
+    return 1
+}
+
+remember_file() { # REL
+    is_managed "$1" || MANAGED_FILES+=("$1")
+}
+
+cleanup_stale_managed() {
+    local rel path
+    for rel in ${OLD_MANIFEST[@]+"${OLD_MANIFEST[@]}"}; do
+        is_managed "$rel" && continue
+        case "$rel" in
+            m3us/*|epgs/*) ;;
+            *) warn "Manifest-Eintrag ignoriert (ungültiger Pfad): $rel"; continue ;;
+        esac
+        case "$rel" in
+            *..*|*/*/*) warn "Manifest-Eintrag ignoriert (ungültiger Pfad): $rel"; continue ;;
+        esac
+        path="${DISPATCHARR_DATA}/${rel}"
+        if [ -f "$path" ]; then
+            rm -f -- "$path" && info "Alte vorgeladene Datei entfernt: /data/${rel}"
+        fi
+    done
+}
+
+write_manifest() {
+    if ! : > "$PRESEED_MANIFEST"; then
+        warn "Preseed-Manifest nicht schreibbar: ${PRESEED_MANIFEST}"
+        return 0
+    fi
+    local rel
+    for rel in ${MANAGED_FILES[@]+"${MANAGED_FILES[@]}"}; do
+        printf '%s\n' "$rel" >> "$PRESEED_MANIFEST"
+    done
+    chmod 644 "$PRESEED_MANIFEST" 2>/dev/null || true
+}
+
+epg_code_for_country() { # ISO2 → epgshare01-Kürzel (leer = unbekannt)
+    case "$1" in
+        de) echo DE1 ;; at) echo AT1 ;; ch) echo CH1 ;; it) echo IT1 ;;
+        fr) echo FR1 ;; es) echo ES1 ;; nl) echo NL1 ;; pl) echo PL1 ;;
+        gb) echo UK1 ;; us) echo US2 ;; ca) echo CA2 ;; au) echo AU1 ;;
+        dk) echo DK1 ;; se) echo SE1 ;; no) echo NO1 ;; fi) echo FI1 ;;
+        be) echo BE2 ;; cz) echo CZ1 ;; pt) echo PT1 ;; ro) echo RO1 ;;
+        sk) echo SK1 ;; gr) echo GR1 ;; hu) echo HU1 ;; hr) echo HR1 ;;
+        rs) echo RS1 ;; bg) echo BG1 ;; ie) echo IE1 ;; lu) echo LU1 ;;
+        lt) echo LT1 ;; lv) echo LV1 ;; mt) echo MT1 ;; cy) echo CY1 ;;
+        al) echo AL1 ;; ba) echo BA1 ;; il) echo IL1 ;; ae) echo AE1 ;;
+        sa) echo SA2 ;; in) echo IN1 ;; jp) echo JP1 ;; kr) echo KR1 ;;
+        th) echo TH1 ;; vn) echo VN1 ;; id) echo ID1 ;; my) echo MY1 ;;
+        sg) echo SG1 ;; nz) echo NZ1 ;; mx) echo MX1 ;; br) echo BR1 ;;
+        ar) echo AR1 ;; cl) echo CL1 ;; co) echo CO1 ;; pe) echo PE1 ;;
+        za) echo ZA1 ;; ua) echo UA1 ;; kz) echo KZ1 ;;
+        *) echo "" ;;
+    esac
+}
+
+epg_ext_from_url() { # URL → Dateiendung für Dispatcharr
+    local u="${1%%\?*}" base lower
+    base="${u##*/}"
+    lower="${base,,}"
+    case "$lower" in
+        *.xml.gz|*.gz) printf 'xml.gz' ;;
+        *.zip) printf 'xml.zip' ;;
+        *.xz) printf 'xml.xz' ;;
+        *) printf 'xml' ;;
+    esac
+}
+
+m3u_download() { # LABEL URL DATEINAME [MAXTIME] [URL_LOG]
+    local label="$1" url="$2" name="$3" maxtime="${4:-90}" show_url="${5:-1}"
+    local dest="${DISPATCHARR_DATA}/m3us/${name}" rel="m3us/${name}" rc=0
+    download_source "$url" "$dest" "$maxtime" || rc=$?
     if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
         [ "$rc" -eq 2 ] && warn "System-DNS blockiert – M3U per DoH-Fallback geladen"
-        ok "M3U vorgeladen: /data/m3us/iptv-org-de.m3u"
+        ok "M3U vorgeladen: /data/${rel}"
+        remember_file "$rel"
+    elif [ -f "$dest" ]; then
+        if [ "$show_url" = "1" ]; then
+            warn "M3U (${label}) nicht ladbar – alte Datei bleibt erhalten: ${url}"
+        else
+            warn "M3U (${label}) nicht ladbar – alte Datei bleibt erhalten"
+        fi
+        remember_file "$rel"
     else
-        warn "M3U (iptv-org DE) nicht ladbar – später im Dispatcharr-UI eintragen: ${M3U_URL}"
+        if [ "$show_url" = "1" ]; then
+            warn "M3U (${label}) nicht ladbar – später im Dispatcharr-UI eintragen: ${url}"
+        else
+            warn "M3U (${label}) nicht ladbar – URL im Container prüfen oder im UI eintragen"
+        fi
     fi
+}
 
-    rc=0
-    download_source "$EPG_URL" "${DISPATCHARR_DATA}/epgs/epg_ripper_DE1.xml.gz" 120 || rc=$?
+epg_download_url() { # LABEL URL DATEINAME [MAXTIME] [URL_LOG]
+    local label="$1" url="$2" name="$3" maxtime="${4:-120}" show_url="${5:-1}"
+    local dest="${DISPATCHARR_DATA}/epgs/${name}" rel="epgs/${name}" rc=0
+    if is_managed "$rel"; then return 0; fi
+    download_source "$url" "$dest" "$maxtime" || rc=$?
     if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
         [ "$rc" -eq 2 ] && warn "System-DNS blockiert – EPG per DoH-Fallback geladen"
-        ok "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
+        ok "EPG vorgeladen: /data/${rel}"
+        remember_file "$rel"
+    elif [ -f "$dest" ]; then
+        if [ "$show_url" = "1" ]; then
+            warn "EPG (${label}) nicht ladbar – alte Datei bleibt erhalten: ${url}"
+        else
+            warn "EPG (${label}) nicht ladbar – alte Datei bleibt erhalten"
+        fi
+        remember_file "$rel"
     else
-        warn "EPG (epgshare DE1) nicht ladbar – später im Dispatcharr-UI eintragen: ${EPG_URL}"
+        if [ "$show_url" = "1" ]; then
+            warn "EPG (${label}) nicht ladbar – später im Dispatcharr-UI eintragen: ${url}"
+        else
+            warn "EPG (${label}) nicht ladbar – URL im Container prüfen oder im UI eintragen"
+        fi
+    fi
+}
+
+epg_download() { # CODE
+    local code="$1"
+    epg_download_url "epgshare ${code}" \
+        "${EPGSHARE_BASE}/epg_ripper_${code}.xml.gz" \
+        "epg_ripper_${code}.xml.gz" 120 1
+}
+
+preseed_sources() {
+    # Best effort: schlägt ein Download fehl, läuft das Setup trotzdem weiter.
+    local cc code url u dest ext idx
+    local -a countries=() custom_m3us=() custom_epgs=()
+    MANAGED_FILES=()
+    load_old_manifest
+    mkdir -p "${DISPATCHARR_DATA}/m3us" "${DISPATCHARR_DATA}/epgs" \
+        || { warn "M3U-/EPG-Verzeichnisse nicht anlegbar – Vorladen übersprungen"; return 0; }
+
+    case "$IPTV_COUNTRIES" in
+        none)
+            info "iptv-org-Vorbelegung deaktiviert (IPTV_COUNTRIES=none)" ;;
+        world)
+            url="${IPTV_ORG_BASE}/index.country.m3u"
+            m3u_download "iptv-org world" "$url" "iptv-org-world.m3u" 120 1
+            if is_managed "m3us/iptv-org-world.m3u"; then
+                warn "Weltliste geladen: sehr viele Kanäle – in Dispatcharr nur benötigte Gruppen aktivieren; kein automatisches EPG (ggf. --epg-url nutzen)"
+            fi ;;
+        *)
+            IFS=',' read -r -a countries <<< "$IPTV_COUNTRIES"
+            if (( ${#countries[@]} == 0 )); then
+                warn "Keine iptv-org-Länder konfiguriert – M3U/EPG werden nicht vorgeladen"
+            fi
+            for cc in "${countries[@]}"; do
+                cc="$(printf '%s' "$cc" | tr '[:upper:]' '[:lower:]')"
+                if ! [[ "$cc" =~ ^[a-z]{2}$ ]]; then
+                    warn "Ungültiger Ländercode ignoriert: '${cc}'"
+                    continue
+                fi
+                url="${IPTV_ORG_BASE}/countries/${cc}.m3u"
+                m3u_download "iptv-org ${cc^^}" "$url" "iptv-org-${cc}.m3u" 90 1
+                code="$(epg_code_for_country "$cc")"
+                if [ -z "$code" ]; then
+                    warn "Kein automatisches EPG für Land '${cc}' bekannt – ggf. --epg-url nutzen"
+                else
+                    epg_download "$code"
+                fi
+            done ;;
+    esac
+
+    if [ -n "$CUSTOM_M3U_URLS" ]; then
+        IFS='|' read -r -a custom_m3us <<< "$CUSTOM_M3U_URLS"
+        idx=0
+        for u in ${custom_m3us[@]+"${custom_m3us[@]}"}; do
+            [ -n "$u" ] || continue
+            idx=$((idx + 1))
+            if ! [[ "$u" =~ ^https?://[^[:space:]|]+$ ]]; then
+                warn "Eigene M3U-Quelle ${idx} ignoriert (ungültige URL)"
+                continue
+            fi
+            m3u_download "custom ${idx}" "$u" "custom-m3u-${idx}.m3u" 90 0
+        done
+    fi
+
+    if [ -n "$CUSTOM_EPG_URLS" ]; then
+        IFS='|' read -r -a custom_epgs <<< "$CUSTOM_EPG_URLS"
+        idx=0
+        for u in ${custom_epgs[@]+"${custom_epgs[@]}"}; do
+            [ -n "$u" ] || continue
+            idx=$((idx + 1))
+            if ! [[ "$u" =~ ^https?://[^[:space:]|]+$ ]]; then
+                warn "Eigene EPG-Quelle ${idx} ignoriert (ungültige URL)"
+                continue
+            fi
+            ext="$(epg_ext_from_url "$u")"
+            dest="custom-epg-${idx}.${ext}"
+            epg_download_url "custom ${idx}" "$u" "$dest" 120 0
+        done
+    fi
+
+    cleanup_stale_managed
+    write_manifest
+    if (( ${#MANAGED_FILES[@]} > 0 )); then
+        info "Vorgeladene Dateien: ${#MANAGED_FILES[@]} (Manifest: ${PRESEED_MANIFEST})"
+    else
+        info "Keine M3U-/EPG-Dateien vorgeladen – Quellen später im Dispatcharr-UI eintragen"
     fi
 }
 

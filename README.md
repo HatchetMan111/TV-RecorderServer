@@ -25,7 +25,8 @@ eigenem Server, ohne Windows und ohne Cloud-Zwang:
 |---|---|
 | Öffentlich-rechtliche Sender (ARD, ZDF, Arte, 3sat, KiKA, phoenix, ONE, tagesschau24, Regionale) | ✅ offizielle Live-Streams |
 | Freie FAST-Sender (Pluto TV, Samsung TV Plus, Rakuten, Plex Free …) | ✅ über öffentliche M3U-Listen |
-| Eigene M3U-Playlist / Xtream-Codes-Zugang | ✅ im Dispatcharr-UI eintragbar |
+| iptv-org-Länderlisten / Weltliste | ⚠️ Mix aus offiziellen/freien und inoffiziellen Streams – viele tot oder geo-blockiert. Nur legal/frei empfangbare Sender nutzen (siehe *Weltweite iptv-org-Listen*). |
+| Eigene M3U-Playlist / Xtream-Codes-Zugang | ✅ im Dispatcharr-UI oder per `--m3u-url` / `--epg-url` |
 | RTL, ProSieben, SAT.1, Kabel Eins … | ⚠️ nur über einen eigenen **legalen** Provider (M3U/Xtream). Waipu.tv/Zattoo/Magenta-Streams sind DRM-geschützt und in Open-Source-Recordern nicht nutzbar. |
 | Netflix, Amazon Prime & Co. | ❌ DRM-geschützt, nicht Teil dieser Lösung |
 
@@ -53,13 +54,14 @@ Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 ```bash
 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-RecorderServer/main/install/tvrecorder.sh)" -- \
   --id 250 --hostname tvrecorder --cores 4 --memory 4096 --rootfs 24 \
-  --recordings-path /srv/tvaufnahmen
+  --countries de,at,ch --recordings-path /srv/tvaufnahmen
 ```
 
 Der Installer legt den LXC an (unprivileged, `nesting=1,keyctl=1`, `onboot=1`),
 installiert Docker CE aus dem offiziellen Debian-Repo, schreibt
-`/opt/tvrecorder/docker-compose.yml` + `.env`, lädt eine Standard-M3U und den
-EPG vor, startet beide Container und prüft die HTTP-Bereitschaft.
+`/opt/tvrecorder/docker-compose.yml` + `.env`, lädt die gewählten M3U-/EPG-
+Quellen vor (Standard: Deutschland), startet beide Container und prüft die
+HTTP-Bereitschaft.
 
 ### Optionen
 
@@ -78,7 +80,10 @@ EPG vor, startet beide Container und prüft die HTTP-Bereitschaft.
 | `--jellyfin-port <n>` | `8096` | Jellyfin-Port |
 | `--recordings-path <p>` | – | Host-Pfad für Aufnahmen, wird nach `/opt/tvrecorder/recordings` gemountet (nur bei Neuinstallation; bleibt beim Uninstall erhalten) |
 | `--tz <zone>` | `Europe/Berlin` | Zeitzone |
-| `--update` | – | Stack/Compose aktualisieren, Daten + Aufnahmen bleiben |
+| `--countries <liste>` | `de` | iptv-org-Länder als ISO-3166-1-alpha-2-Codes, kommagetrennt (z. B. `de,at,ch,it,gb`) – `world` für die Weltliste (`index.country.m3u`) oder `none` zum Deaktivieren. EPG wird passend über epgshare01 vorgeladen, soweit bekannt. |
+| `--m3u-url <url>` | – | Eigene M3U-Playlist zusätzlich vorladen; mehrfach angebbar. Wird als `custom-m3u-N.m3u` gespeichert. |
+| `--epg-url <url>` | – | Eigene XMLTV-EPG-Quelle zusätzlich vorladen; mehrfach angebbar. Wird als `custom-epg-N.xml[.gz]` gespeichert. |
+| `--update` | – | Stack/Compose aktualisieren, Daten + Aufnahmen bleiben; gespeicherte Quellen aus `.env` werden übernommen, sofern nicht explizit überschrieben |
 | `--status` | – | Container-, Dienst- und URL-Status |
 | `--uninstall` | – | Container entfernen (fragt nach; `--yes` ohne Frage) |
 | `--debug` | – | `bash -x`-Trace |
@@ -92,9 +97,10 @@ bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-Record
 ```
 
 - `--update` lädt die neuesten Images (`docker compose pull`) und schreibt
-  Compose/.env neu; vorhandene Ports/Zeitzone aus `.env` bleiben erhalten,
-  sofern nicht explizit überschrieben. `/opt/tvrecorder/data` und Aufnahmen
-  bleiben unangetastet.
+  Compose/.env neu; vorhandene Ports, Zeitzone und Quellen (`--countries`,
+  `--m3u-url`, `--epg-url`) aus `.env` bleiben erhalten, sofern nicht explizit
+  überschrieben. `/opt/tvrecorder/data` und Aufnahmen bleiben unangetastet.
+  Beispiel für einen Quellenwechsel: `--update --countries de,at,ch`.
 - `--uninstall --yes` löscht den LXC (`pct destroy --purge`). Ein externer
   `--recordings-path` auf dem Host bleibt bestehen.
 
@@ -115,10 +121,19 @@ Netzwerken erlaubt – der Zugriff aus dem LAN funktioniert normal.
 
 ### 2. M3U + EPG einbinden
 
-Der Installer legt zwei Dateien im Dispatcharr-Datenbereich ab:
+Der Installer lädt die gewählten Quellen (Standard `--countries de`) in den
+Dispatcharr-Datenbereich:
 
-- `/data/m3us/iptv-org-de.m3u` (iptv-org Deutschland-Playlist)
-- `/data/epgs/epg_ripper_DE1.xml.gz` (epgshare01 XMLTV Deutschland)
+- `/data/m3us/` – z. B. `iptv-org-de.m3u` (Deutschland); bei
+  `--countries de,at,ch` zusätzlich `iptv-org-at.m3u` und `iptv-org-ch.m3u`,
+  bei `--countries world` die Weltliste `iptv-org-world.m3u`, eigene
+  Playlists als `custom-m3u-N.m3u`
+- `/data/epgs/` – passende epgshare01-Dateien wie `epg_ripper_DE1.xml.gz`
+  (bzw. eigene EPG-Dateien als `custom-epg-N.xml[.gz]`)
+- `/opt/tvrecorder/.preseed-manifest` – Liste der vom Installer verwalteten
+  Dateien. Ändert sich die Auswahl bei `--update` (z. B. `--countries it`),
+  werden nicht mehr gewählte, vom Installer vorgeladene Dateien entfernt;
+  fremde Dateien, Datenbank und Aufnahmen bleiben unangetastet.
 
 Falls der lokale DNS `epgshare01.online` blockiert (z. B. FilterDNS liefert
 `0.0.0.0`), versucht der Installer automatisch einen zweiten Download über
@@ -144,6 +159,67 @@ Zwei Wege:
    `https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz`
 3. Beim M3U-Account unter **Groups** die gewünschten Sender-Gruppen
    aktivieren → **Save and Refresh**.
+
+#### Weltweite iptv-org-Listen
+
+[`iptv-org/iptv`](https://github.com/iptv-org/iptv) (CC0) hostet keine
+Streams, sondern sammelt Links zu öffentlich erreichbaren Streams. Die
+Playlists lassen sich nach Land, Sprache, Kategorie und Region nutzen:
+
+- Länder: `https://iptv-org.github.io/iptv/countries/<iso2>.m3u` (z. B.
+  `de`, `at`, `ch`, `it`, `gb`, `us`)
+- Weltliste nach Land gruppiert: `https://iptv-org.github.io/iptv/index.country.m3u`
+- Sprache/Kategorie: `index.language.m3u`, `index.category.m3u` bzw.
+  `languages/<code>.m3u`, `categories/<name>.m3u`
+- API-Metadaten (u. a. `referrer`, `user_agent`, Kategorien, Geo-/NSFW-Labels,
+  Blocklist): [`iptv-org/api`](https://github.com/iptv-org/api)
+
+Der Installer bildet das über `--countries` und eigene URLs ab:
+
+```bash
+# Installer-Aufruf (One-Liner von oben) jeweils mit:
+#   DACH + Italien:  --countries de,at,ch,it
+#   Weltliste:       --countries world
+#   Nur eigene:      --countries none --m3u-url https://provider.example/list.m3u \
+#                                     --epg-url https://provider.example/guide.xml.gz
+```
+
+**EPG:** iptv-org liefert nicht für jeden Sender einen Guide. Der Installer
+lädt daher passende Länderdateien von [epgshare01](https://epgshare01.online/)
+(`DE1`, `AT1`, `CH1`, `IT1`, `FR1`, `ES1`, `NL1`, `PL1`, `UK1` für `gb`, `US2`
+für `us` u. a.); für Länder ohne bekannte Zuordnung gibt es eine Warnung –
+dann hilft `--epg-url`. Alternativ lässt sich
+[`iptv-org/epg`](https://github.com/iptv-org/epg) (Node.js/Docker) selbst
+betreiben: erzeugt XMLTV aus vielen Quellen, deckt aber nicht jeden Sender ab.
+
+**Empfehlung für den Alltag:**
+
+- Lieber gezielt Länder/Gruppen wählen als die komplette Weltliste: `world`
+  enthält sehr viele tote oder geo-blockierte Streams und belastet Dispatcharr
+  (Import, EPG-Zuordnung, Senderliste) unnötig. In Dispatcharr dann nur
+  benötigte Gruppen/Sender aktivieren; ein automatisches EPG wird für `world`
+  bewusst nicht vorgeladen.
+- Manche Streams benötigen einen bestimmten `User-Agent` oder `Referer` (in
+  `streams.json` als `user_agent`/`referrer` hinterlegt). Dispatcharr erlaubt
+  einen User-Agent pro M3U-Konto; wenn ein Sender trotz erreichbarer Quelle
+  nicht startet, zuerst das prüfen.
+- Streams können jederzeit verschwinden; nach einem Refresh im Dispatcharr
+  kurz prüfen, ob die gewünschten Sender noch laufen.
+
+**Rechtlicher Hinweis:** iptv-org verlinkt nur auf öffentlich zugängliche
+Streams und hostet keine Inhalte – das macht die verlinkten Streams nicht
+automatisch legal. In den Listen stehen auch inoffizielle Restreams von
+Pay-TV-Sendern. Für Aufnahmen in Deutschland gilt: Privatkopien sind nur aus
+legalen Quellen zulässig (§ 53 UrhG); Streams aus offensichtlich
+rechtswidrigen Quellen dürfen weder angeschaut noch aufgenommen werden.
+Weitergabe oder Veröffentlichung von Aufnahmen ist nicht erlaubt. Für RTL,
+ProSieben, SAT.1 & Co. bleibt nur ein eigener legaler Provider; Waipu/Zattoo
+sind DRM-geschützt und nicht nutzbar. (Keine Rechtsberatung.)
+
+**Eigene URLs und Zugangsdaten:** `--m3u-url`/`--epg-url` werden in
+`/opt/tvrecorder/.env` gespeichert (Rechte 600) und in der Installer-Ausgabe
+nicht im Klartext ausgegeben, da Playlist-URLs Zugangsdaten enthalten können.
+`.env`, Backups und Logs entsprechend schützen.
 
 ### 3. Sender & TV-Guide
 
@@ -364,7 +440,11 @@ Häufige Probleme:
   (Container-RAM in Proxmox anpassen, z. B. `pct set <ID> --memory 6144`).
 - **Kein EPG für einen Sender:** im Dispatcharr-Channels-Screen EPG-Quelle
   manuell zuordnen; bei iptv-org-Playlists ggf. eigene M3U mit passenden
-  `tvg-id`s nutzen.
+  `tvg-id`s nutzen oder eine passende `--epg-url` vorladen.
+- **Weltliste zu groß / Quellen prüfen:** besser gezielte `--countries`
+  nutzen; vorgeladene Dateien stehen in `/opt/tvrecorder/.preseed-manifest`,
+  konfigurierte Quellen in `/opt/tvrecorder/.env`. Ein Quellenwechsel geht
+  mit `--update --countries …` (alte verwaltete Dateien werden aufgeräumt).
 - **Privatsender fehlen:** erwartet – siehe *Quellen & Grenzen*; nur eine
   eigene legale Provider-Playlist (M3U/Xtream) eintragen.
 
@@ -379,9 +459,11 @@ bash harness/run.sh
 Der Mock-Harness (`harness/run.sh`) startet den Installer in einer gemockten
 Proxmox-Umgebung (`unshare -rm`, Fake-`pct`/`pveam`/`pvesm`/`pvesh`/`wget`/
 `curl`/`apt-get`/`docker`/`systemctl`), führt das echte Inner-Skript gegen
-einen Mock-Root aus und prüft CT-Erstellung, Compose/.env, M3U/EPG-Vorladen,
-Pull/Up, Health-Warte, `--recordings-path`, Update/Status/Uninstall und
-Fehlerpfade. Voraussetzung: `bash`, `unshare`, `python3` mit PyYAML.
+einen Mock-Root aus und prüft CT-Erstellung, Compose/.env, M3U/EPG-Vorladen
+(Standard DE, mehrere Länder, Weltliste, `none`, eigene URLs, EPG-Mapping,
+Manifest-Cleanup), Pull/Up, Health-Warte, `--recordings-path`,
+Update/Status/Uninstall und Fehlerpfade. Voraussetzung: `bash`, `unshare`,
+`python3` mit PyYAML.
 
 Projektstruktur:
 

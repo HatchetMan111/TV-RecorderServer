@@ -55,6 +55,7 @@ DEFAULT_CORES=4
 DEFAULT_RAM=4096
 DEFAULT_SWAP=1024
 DEFAULT_DISK=20
+DEFAULT_COUNTRIES="de"
 TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
 
 CT_ID=""
@@ -67,6 +68,12 @@ WEB_PORT="$DEFAULT_PORT"
 JELLYFIN_PORT="$DEFAULT_JELLYFIN_PORT"
 PORT_SET=0
 JELLYFIN_PORT_SET=0
+IPTV_COUNTRIES="$DEFAULT_COUNTRIES"
+COUNTRIES_SET=0
+CUSTOM_M3U_URLS=()
+CUSTOM_M3U_SET=0
+CUSTOM_EPG_URLS=()
+CUSTOM_EPG_SET=0
 TZ_NAME="${TZ:-Europe/Berlin}"
 TZ_SET=0
 MODE="install"
@@ -153,6 +160,11 @@ Optionen:
   --recordings-path <p>  Host-Pfad für Aufnahmen, wird nach ${APP_DIR}/recordings
                          gemountet (nur bei Neuinstallation; bleibt beim Uninstall)
   --tz <zone>            Zeitzone (Standard: Europe/Berlin)
+  --countries <liste>    iptv-org-Länder (ISO-3166-1 alpha-2, kommagetrennt,
+                         z. B. de,at,ch) | "world" (alle Länder) | "none"
+                         (Standard: de). EPG passend über epgshare01, soweit bekannt.
+  --m3u-url <url>        Eigene M3U-Playlist zusätzlich vorladen (mehrfach erlaubt)
+  --epg-url <url>        Eigene XMLTV-EPG-Quelle zusätzlich vorladen (mehrfach erlaubt)
 
 Modi:
   --update               Stack/Compose aktualisieren (Daten + Aufnahmen bleiben)
@@ -163,18 +175,68 @@ Modi:
   --help, -h             Diese Hilfe
 
 Quellen: Öffentlich-rechtliche Sender, freie FAST-Sender (Pluto TV, Samsung TV
-Plus, …) und eigene M3U/Xtream-Playlists. Privatsender (RTL/ProSieben/SAT.1)
-nur über einen eigenen legalen Provider – Waipu/Zattoo sind DRM-geschützt und
-nicht nutzbar; Netflix/Amazon-Prime werden nicht unterstützt.
+Plus, …), iptv-org-Länderlisten und eigene M3U/Xtream-Playlists. Privatsender
+(RTL/ProSieben/SAT.1) nur über einen eigenen legalen Provider – Waipu/Zattoo
+sind DRM-geschützt und nicht nutzbar; Netflix/Amazon-Prime werden nicht
+unterstützt. iptv-org-Listen nur mit offiziellen/freien Streams nutzen; keine
+Pay-TV-Restreams aufnehmen oder weitergeben.
 
 Hinweis: Web-UIs ohne TLS, nicht direkt ins Internet stellen.
 EOF
   exit 0
 }
 
+normalize_countries() {
+    local raw cc out="" sep=""
+    local -a parts=()
+    local -A seen=()
+    raw="$(printf '%s' "${IPTV_COUNTRIES:-}" | tr -d '[:space:]')"
+    [ -n "$raw" ] || die "Leere Länderliste – z. B. --countries de,at,ch, world oder none"
+    raw="${raw,,}"
+    case "$raw" in
+        world|none) IPTV_COUNTRIES="$raw"; return 0 ;;
+    esac
+    IFS=',' read -r -a parts <<< "$raw"
+    for cc in "${parts[@]}"; do
+        if ! [[ "$cc" =~ ^[a-z]{2}$ ]]; then
+            die "Ungültiger Ländercode: '${cc}' (ISO-3166-1 alpha-2, z. B. de, at, ch – oder world/none)"
+        fi
+        if [ -z "${seen[$cc]+x}" ]; then
+            seen[$cc]=1
+            out+="${sep}${cc}"
+            sep=","
+        fi
+    done
+    [ -n "$out" ] || die "Leere Länderliste – z. B. --countries de,at,ch, world oder none"
+    IPTV_COUNTRIES="$out"
+}
+
+validate_url_list() { # ART URL…
+    local kind="$1"; shift
+    local url count=0
+    for url in "$@"; do
+        count=$((count + 1))
+        if [[ -z "$url" ]] || ! [[ "$url" =~ ^https?://[^[:space:]|]+$ ]]; then
+            die "Ungültige ${kind}-URL Nr. ${count}: nur http(s):// ohne Leerzeichen und ohne '|' erlaubt"
+        fi
+    done
+}
+
+join_pipe() {
+    local sep="" out="" item
+    for item in "$@"; do
+        out+="${sep}${item}"
+        sep="|"
+    done
+    printf '%s' "$out"
+}
+
 validate_args() {
-  local n
-  for n in "$WEB_PORT" "$JELLYFIN_PORT"; do
+    local n
+    normalize_countries
+    validate_url_list "M3U" ${CUSTOM_M3U_URLS[@]+"${CUSTOM_M3U_URLS[@]}"}
+    validate_url_list "EPG" ${CUSTOM_EPG_URLS[@]+"${CUSTOM_EPG_URLS[@]}"}
+    for n in "$WEB_PORT" "$JELLYFIN_PORT"; do
     if ! [[ "$n" =~ ^[0-9]+$ ]] || (( n < 1 || n > 65535 )); then
       die "Ungültiger Port: $n (1–65535)"
     fi
@@ -243,6 +305,9 @@ parse_args() {
       --jellyfin-port)   JELLYFIN_PORT="${args[1]:-}"; JELLYFIN_PORT_SET=1; args=("${args[@]:2}") ;;
       --recordings-path) RECORDINGS_PATH="${args[1]:-}"; args=("${args[@]:2}") ;;
       --tz)              TZ_NAME="${args[1]:-}"; TZ_SET=1; args=("${args[@]:2}") ;;
+      --countries)       IPTV_COUNTRIES="${args[1]:-}"; COUNTRIES_SET=1; args=("${args[@]:2}") ;;
+      --m3u-url)         CUSTOM_M3U_URLS+=("${args[1]:-}"); CUSTOM_M3U_SET=1; args=("${args[@]:2}") ;;
+      --epg-url)         CUSTOM_EPG_URLS+=("${args[1]:-}"); CUSTOM_EPG_SET=1; args=("${args[@]:2}") ;;
       --update)          MODE="update"; args=("${args[@]:1}") ;;
       --uninstall)       MODE="uninstall"; args=("${args[@]:1}") ;;
       --status)          MODE="status"; args=("${args[@]:1}") ;;
@@ -461,7 +526,9 @@ fetch_repo_files() { # ZIELVERZEICHNIS
 }
 
 push_and_run_inner() { # CT-ID
-  local ctid="$1"
+  local ctid="$1" m3u_env epg_env
+  m3u_env="$(join_pipe ${CUSTOM_M3U_URLS[@]+"${CUSTOM_M3U_URLS[@]}"})"
+  epg_env="$(join_pipe ${CUSTOM_EPG_URLS[@]+"${CUSTOM_EPG_URLS[@]}"})"
   STAGE_DIR="$(mktemp -d)"
   trap 'rm -rf "${STAGE_DIR:-}"' EXIT
   fetch_repo_files "$STAGE_DIR"
@@ -478,6 +545,9 @@ push_and_run_inner() { # CT-ID
       APP_PORT="$WEB_PORT" \
       JELLYFIN_PORT="$JELLYFIN_PORT" \
       TZ="$TZ_NAME" \
+      IPTV_COUNTRIES="$IPTV_COUNTRIES" \
+      CUSTOM_M3U_URLS="$m3u_env" \
+      CUSTOM_EPG_URLS="$epg_env" \
       bash -c "set -o pipefail; bash /root/tvrecorder-inner.sh 2>&1 | tee /var/log/tvrecorder-setup.log"
   then
     msg_error "Inneres Skript fehlgeschlagen – Details siehe oben"
@@ -556,9 +626,23 @@ print_summary() {
   echo "    1) ${durl} öffnen → Admin-Konto anlegen (Setup nur aus privaten Netzen)."
   echo "    2) M3U + EPG: Die Dateien liegen unter /data/m3us & /data/epgs."
   echo "       In Dispatcharr: System → \"Auto Import Mapped Files\" aktivieren"
-  echo "       ODER M3U & EPG Manager → Add Account/Add EPG (URLs):"
-  echo "         M3U: https://iptv-org.github.io/iptv/countries/de.m3u"
-  echo "         EPG: https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz"
+  echo "       ODER M3U & EPG Manager → Add Account/Add EPG."
+  if [ "$IPTV_COUNTRIES" = "de" ] && [ ${#CUSTOM_M3U_URLS[@]} -eq 0 ] && [ ${#CUSTOM_EPG_URLS[@]} -eq 0 ]; then
+    echo "         iptv-org DE + epgshare DE1 (Standard):"
+    echo "         M3U: https://iptv-org.github.io/iptv/countries/de.m3u"
+    echo "         EPG: https://epgshare01.online/epgshare01/epg_ripper_DE1.xml.gz"
+  elif [ "$IPTV_COUNTRIES" = "world" ]; then
+    echo "         iptv-org-Weltliste (index.country.m3u): Gruppen in Dispatcharr filtern;"
+    echo "         kein automatisches EPG – ggf. --epg-url angeben."
+  elif [ "$IPTV_COUNTRIES" = "none" ]; then
+    echo "         iptv-org-Vorbelegung: keine (--countries none)"
+  else
+    echo "         iptv-org-Länder: ${IPTV_COUNTRIES} (M3U: countries/<cc>.m3u; EPG: epgshare01, soweit bekannt)"
+  fi
+  if [ ${#CUSTOM_M3U_URLS[@]} -gt 0 ] || [ ${#CUSTOM_EPG_URLS[@]} -gt 0 ]; then
+    echo "         Eigene Quellen: ${#CUSTOM_M3U_URLS[@]} M3U, ${#CUSTOM_EPG_URLS[@]} EPG (URLs in /opt/tvrecorder/.env)"
+  fi
+  echo "       Manifest: /opt/tvrecorder/.preseed-manifest"
   echo "    3) Channels prüfen, EPG zuordnen, im TV Guide Aufnahmen/Timer/Serienregeln anlegen."
   echo "    4) ${jurl} öffnen → Jellyfin-Setup, Bibliothek \"Aufnahmen\" auf /media/recordings;"
   echo "       Live-TV optional per Dispatcharr-M3U-/HDHR-URL (Buttons auf der Channels-Seite)."
@@ -649,8 +733,9 @@ read_env_from_ct() { # CT-ID → DISPATCHARR_PORT=… JELLYFIN_PORT=… TZ=… (
   pct exec "$id" -- cat "${APP_DIR}/.env" 2>/dev/null || true
 }
 
-apply_env_defaults() { # CT-ID – nicht explizit gesetzte Ports/TZ aus .env übernehmen
-  local id=$1 dump key val
+apply_env_defaults() { # CT-ID – nicht explizit gesetzte Ports/TZ/Quellen aus .env übernehmen
+  local id=$1 dump key val u
+  local -a urls=()
   dump="$(read_env_from_ct "$id")"
   [ -n "$dump" ] || return 0
   while IFS='=' read -r key val; do
@@ -661,6 +746,22 @@ apply_env_defaults() { # CT-ID – nicht explizit gesetzte Ports/TZ aus .env üb
         if [ "$JELLYFIN_PORT_SET" -eq 0 ] && [[ "$val" =~ ^[0-9]+$ ]]; then JELLYFIN_PORT="$val"; fi ;;
       TZ)
         if [ "$TZ_SET" -eq 0 ] && [ -n "$val" ]; then TZ_NAME="$val"; fi ;;
+      IPTV_COUNTRIES)
+        if [ "$COUNTRIES_SET" -eq 0 ] && [ -n "$val" ]; then IPTV_COUNTRIES="$val"; fi ;;
+      CUSTOM_M3U_URLS)
+        if [ "$CUSTOM_M3U_SET" -eq 0 ] && [ -n "$val" ]; then
+          urls=()
+          IFS='|' read -r -a urls <<< "$val"
+          CUSTOM_M3U_URLS=()
+          for u in ${urls[@]+"${urls[@]}"}; do [ -n "$u" ] && CUSTOM_M3U_URLS+=("$u"); done
+        fi ;;
+      CUSTOM_EPG_URLS)
+        if [ "$CUSTOM_EPG_SET" -eq 0 ] && [ -n "$val" ]; then
+          urls=()
+          IFS='|' read -r -a urls <<< "$val"
+          CUSTOM_EPG_URLS=()
+          for u in ${urls[@]+"${urls[@]}"}; do [ -n "$u" ] && CUSTOM_EPG_URLS+=("$u"); done
+        fi ;;
     esac
   done <<< "$dump"
   return 0
@@ -713,6 +814,7 @@ do_status() {
   echo "Dispatcharr: http://${ip:-<ip>}:${WEB_PORT}  (HTTP ${dcode:-000})"
   echo "Jellyfin:    http://${ip:-<ip>}:${JELLYFIN_PORT}  (HTTP ${jcode:-000})"
   echo "Aufnahmen:   ${APP_DIR}/recordings"
+  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
   if [ -n "$ps_out" ]; then
     echo "Dienste:"
     printf '%s\n' "$ps_out" | sed 's/^/  /'
