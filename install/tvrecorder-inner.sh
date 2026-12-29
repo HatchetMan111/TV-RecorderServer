@@ -24,9 +24,11 @@ JELLYFIN_DATA="${APP_DIR}/data/jellyfin"
 RECORDINGS_DIR="${APP_DIR}/recordings"
 
 IPTV_COUNTRIES="${IPTV_COUNTRIES:-de}"
+FREE_TV_COUNTRIES="${FREE_TV_COUNTRIES:-}"
 CUSTOM_M3U_URLS="${CUSTOM_M3U_URLS:-}"
 CUSTOM_EPG_URLS="${CUSTOM_EPG_URLS:-}"
 IPTV_ORG_BASE="https://iptv-org.github.io/iptv"
+FREE_TV_BASE="https://raw.githubusercontent.com/Free-TV/IPTV/master"
 EPGSHARE_BASE="https://epgshare01.online/epgshare01"
 PRESEED_MANIFEST="${APP_DIR}/.preseed-manifest"
 
@@ -99,6 +101,7 @@ DISPATCHARR_PORT=${APP_PORT}
 JELLYFIN_PORT=${JF_PORT}
 TZ=${TZ_NAME}
 IPTV_COUNTRIES=${IPTV_COUNTRIES}
+FREE_TV_COUNTRIES=${FREE_TV_COUNTRIES}
 CUSTOM_M3U_URLS=${CUSTOM_M3U_URLS}
 CUSTOM_EPG_URLS=${CUSTOM_EPG_URLS}
 EOF
@@ -212,6 +215,100 @@ epg_ext_from_url() { # URL → Dateiendung für Dispatcharr
     esac
 }
 
+free_tv_resolve() { # Token (ISO2 oder Free-TV-Slug) → "Code|Slug"
+    case "$1" in
+        world) printf 'world|\n' ;;
+        al|albania) printf 'al|albania\n' ;;
+        ad|andorra) printf 'ad|andorra\n' ;;
+        ar|argentina) printf 'ar|argentina\n' ;;
+        am|armenia) printf 'am|armenia\n' ;;
+        au|australia) printf 'au|australia\n' ;;
+        at|austria) printf 'at|austria\n' ;;
+        az|azerbaijan) printf 'az|azerbaijan\n' ;;
+        by|belarus) printf 'by|belarus\n' ;;
+        be|belgium) printf 'be|belgium\n' ;;
+        ba|bosnia_and_herzegovina) printf 'ba|bosnia_and_herzegovina\n' ;;
+        br|brazil) printf 'br|brazil\n' ;;
+        bg|bulgaria) printf 'bg|bulgaria\n' ;;
+        ca|canada) printf 'ca|canada\n' ;;
+        td|chad) printf 'td|chad\n' ;;
+        cl|chile) printf 'cl|chile\n' ;;
+        cn|china) printf 'cn|china\n' ;;
+        cr|costa_rica) printf 'cr|costa_rica\n' ;;
+        hr|croatia) printf 'hr|croatia\n' ;;
+        cy|cyprus) printf 'cy|cyprus\n' ;;
+        cz|czech_republic) printf 'cz|czech_republic\n' ;;
+        dk|denmark) printf 'dk|denmark\n' ;;
+        do|dominican_republic) printf 'do|dominican_republic\n' ;;
+        eg|egypt) printf 'eg|egypt\n' ;;
+        ee|estonia) printf 'ee|estonia\n' ;;
+        fo|faroe_islands) printf 'fo|faroe_islands\n' ;;
+        fi|finland) printf 'fi|finland\n' ;;
+        fr|france) printf 'fr|france\n' ;;
+        ge|georgia) printf 'ge|georgia\n' ;;
+        de|germany) printf 'de|germany\n' ;;
+        gr|greece) printf 'gr|greece\n' ;;
+        gl|greenland) printf 'gl|greenland\n' ;;
+        hk|hong_kong|hongkong) printf 'hk|hong_kong\n' ;;
+        hu|hungary) printf 'hu|hungary\n' ;;
+        is|iceland) printf 'is|iceland\n' ;;
+        in|india) printf 'in|india\n' ;;
+        id|indonesia) printf 'id|indonesia\n' ;;
+        ir|iran) printf 'ir|iran\n' ;;
+        iq|iraq) printf 'iq|iraq\n' ;;
+        ie|ireland) printf 'ie|ireland\n' ;;
+        il|israel) printf 'il|israel\n' ;;
+        it|italy) printf 'it|italy\n' ;;
+        jp|japan) printf 'jp|japan\n' ;;
+        kz|kazakhstan) printf 'kz|kazakhstan\n' ;;
+        ke|kenya) printf 'ke|kenya\n' ;;
+        kr|korea) printf 'kr|korea\n' ;;
+        xk|kosovo) printf 'xk|kosovo\n' ;;
+        lv|latvia) printf 'lv|latvia\n' ;;
+        lb|lebanon) printf 'lb|lebanon\n' ;;
+        lt|lithuania) printf 'lt|lithuania\n' ;;
+        lu|luxembourg) printf 'lu|luxembourg\n' ;;
+        mo|macau) printf 'mo|macau\n' ;;
+        mt|malta) printf 'mt|malta\n' ;;
+        mx|mexico) printf 'mx|mexico\n' ;;
+        md|moldova) printf 'md|moldova\n' ;;
+        mc|monaco) printf 'mc|monaco\n' ;;
+        mn|mongolia) printf 'mn|mongolia\n' ;;
+        me|montenegro) printf 'me|montenegro\n' ;;
+        nl|netherlands) printf 'nl|netherlands\n' ;;
+        ng|nigeria) printf 'ng|nigeria\n' ;;
+        kp|north_korea) printf 'kp|north_korea\n' ;;
+        mk|north_macedonia) printf 'mk|north_macedonia\n' ;;
+        no|norway) printf 'no|norway\n' ;;
+        py|paraguay) printf 'py|paraguay\n' ;;
+        pe|peru) printf 'pe|peru\n' ;;
+        pl|poland) printf 'pl|poland\n' ;;
+        pt|portugal) printf 'pt|portugal\n' ;;
+        qa|qatar) printf 'qa|qatar\n' ;;
+        ro|romania) printf 'ro|romania\n' ;;
+        ru|russia) printf 'ru|russia\n' ;;
+        sm|san_marino) printf 'sm|san_marino\n' ;;
+        sa|saudi_arabia) printf 'sa|saudi_arabia\n' ;;
+        rs|serbia) printf 'rs|serbia\n' ;;
+        sk|slovakia) printf 'sk|slovakia\n' ;;
+        si|slovenia) printf 'si|slovenia\n' ;;
+        so|somalia) printf 'so|somalia\n' ;;
+        es|spain) printf 'es|spain\n' ;;
+        se|sweden) printf 'se|sweden\n' ;;
+        ch|switzerland) printf 'ch|switzerland\n' ;;
+        tw|taiwan) printf 'tw|taiwan\n' ;;
+        tt|trinidad) printf 'tt|trinidad\n' ;;
+        tr|turkey) printf 'tr|turkey\n' ;;
+        tm|turkmenistan) printf 'tm|turkmenistan\n' ;;
+        ua|ukraine) printf 'ua|ukraine\n' ;;
+        ae|united_arab_emirates) printf 'ae|united_arab_emirates\n' ;;
+        gb|uk|united_kingdom) printf 'gb|uk\n' ;;
+        us|usa|united_states) printf 'us|usa\n' ;;
+        ve|venezuela) printf 've|venezuela\n' ;;
+        *) printf '%s|%s\n' "$1" "$1" ;;
+    esac
+}
+
 m3u_download() { # LABEL URL DATEINAME [MAXTIME] [URL_LOG]
     local label="$1" url="$2" name="$3" maxtime="${4:-90}" show_url="${5:-1}"
     local dest="${DISPATCHARR_DATA}/m3us/${name}" rel="m3us/${name}" rc=0
@@ -270,8 +367,9 @@ epg_download() { # CODE
 
 preseed_sources() {
     # Best effort: schlägt ein Download fehl, läuft das Setup trotzdem weiter.
-    local cc code url u dest ext idx
-    local -a countries=() custom_m3us=() custom_epgs=()
+    local cc code url u dest ext idx token resolved slug epg_code
+    local -a countries=() ftv_countries=() custom_m3us=() custom_epgs=()
+    local -A ftv_seen=()
     MANAGED_FILES=()
     load_old_manifest
     mkdir -p "${DISPATCHARR_DATA}/m3us" "${DISPATCHARR_DATA}/epgs" \
@@ -307,6 +405,39 @@ preseed_sources() {
                 fi
             done ;;
     esac
+
+    if [ -n "$FREE_TV_COUNTRIES" ]; then
+        IFS=',' read -r -a ftv_countries <<< "$FREE_TV_COUNTRIES"
+        for token in ${ftv_countries[@]+"${ftv_countries[@]}"}; do
+            token="$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+            [ -n "$token" ] || continue
+            if ! [[ "$token" =~ ^[a-z0-9_]{2,40}$ ]]; then
+                warn "Ungültiger Free-TV-Ländercode ignoriert: '${token}'"
+                continue
+            fi
+            resolved="$(free_tv_resolve "$token")"
+            code="${resolved%%|*}"
+            slug="${resolved#*|}"
+            if [ -n "${ftv_seen[$code]+x}" ]; then
+                continue
+            fi
+            ftv_seen[$code]=1
+            if [ "$code" = "world" ]; then
+                m3u_download "free-tv world" "${FREE_TV_BASE}/playlist.m3u8" "freetv-world.m3u" 120 1
+                if is_managed "m3us/freetv-world.m3u"; then
+                    warn "Free-TV-Weltliste geladen: viele Kanäle – in Dispatcharr nur benötigte Gruppen aktivieren; kein automatisches EPG (ggf. --epg-url nutzen)"
+                fi
+                continue
+            fi
+            m3u_download "free-tv ${code^^}" "${FREE_TV_BASE}/playlists/playlist_${slug}.m3u8" "freetv-${code}.m3u" 90 1
+            epg_code="$(epg_code_for_country "$code")"
+            if [ -n "$epg_code" ]; then
+                epg_download "$epg_code"
+            else
+                warn "Kein automatisches EPG für Free-TV-Land '${code}' bekannt – ggf. --epg-url nutzen"
+            fi
+        done
+    fi
 
     if [ -n "$CUSTOM_M3U_URLS" ]; then
         IFS='|' read -r -a custom_m3us <<< "$CUSTOM_M3U_URLS"

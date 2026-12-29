@@ -70,6 +70,8 @@ PORT_SET=0
 JELLYFIN_PORT_SET=0
 IPTV_COUNTRIES="$DEFAULT_COUNTRIES"
 COUNTRIES_SET=0
+FREE_TV_COUNTRIES=""
+FREE_TV_SET=0
 CUSTOM_M3U_URLS=()
 CUSTOM_M3U_SET=0
 CUSTOM_EPG_URLS=()
@@ -163,6 +165,11 @@ Optionen:
   --countries <liste>    iptv-org-Länder (ISO-3166-1 alpha-2, kommagetrennt,
                          z. B. de,at,ch) | "world" (alle Länder) | "none"
                          (Standard: de). EPG passend über epgshare01, soweit bekannt.
+  --free-tv-countries <liste>
+                         Kuratierte Free-TV/IPTV-Länder (ISO-2 wie de,au oder
+                         Slug wie germany,australia; "world" für alle) – z. B.
+                         "de,au". Nativ vorgeladen als freetv-<cc>.m3u; EPG
+                         passend über epgshare01, soweit bekannt. (Standard: leer)
   --m3u-url <url>        Eigene M3U-Playlist zusätzlich vorladen (mehrfach erlaubt)
   --epg-url <url>        Eigene XMLTV-EPG-Quelle zusätzlich vorladen (mehrfach erlaubt)
 
@@ -211,6 +218,28 @@ normalize_countries() {
     IPTV_COUNTRIES="$out"
 }
 
+normalize_free_tv_countries() {
+    local raw token out="" sep=""
+    local -a parts=()
+    local -A seen=()
+    raw="$(printf '%s' "${FREE_TV_COUNTRIES:-}" | tr -d '[:space:]')"
+    [ -n "$raw" ] || die "Leere Free-TV-Länderliste – z. B. --free-tv-countries de,au"
+    raw="${raw,,}"
+    IFS=',' read -r -a parts <<< "$raw"
+    for token in "${parts[@]}"; do
+        if ! [[ "$token" =~ ^[a-z0-9_]{2,40}$ ]]; then
+            die "Ungültiger Free-TV-Ländercode: '${token}' (ISO-2 wie de/au, Slug wie germany/australia – oder world)"
+        fi
+        if [ -z "${seen[$token]+x}" ]; then
+            seen[$token]=1
+            out+="${sep}${token}"
+            sep=","
+        fi
+    done
+    [ -n "$out" ] || die "Leere Free-TV-Länderliste – z. B. --free-tv-countries de,au"
+    FREE_TV_COUNTRIES="$out"
+}
+
 validate_url_list() { # ART URL…
     local kind="$1"; shift
     local url count=0
@@ -234,6 +263,9 @@ join_pipe() {
 validate_args() {
     local n
     normalize_countries
+    if [ "$FREE_TV_SET" -eq 1 ] || [ -n "$FREE_TV_COUNTRIES" ]; then
+        normalize_free_tv_countries
+    fi
     validate_url_list "M3U" ${CUSTOM_M3U_URLS[@]+"${CUSTOM_M3U_URLS[@]}"}
     validate_url_list "EPG" ${CUSTOM_EPG_URLS[@]+"${CUSTOM_EPG_URLS[@]}"}
     for n in "$WEB_PORT" "$JELLYFIN_PORT"; do
@@ -306,6 +338,7 @@ parse_args() {
       --recordings-path) RECORDINGS_PATH="${args[1]:-}"; args=("${args[@]:2}") ;;
       --tz)              TZ_NAME="${args[1]:-}"; TZ_SET=1; args=("${args[@]:2}") ;;
       --countries)       IPTV_COUNTRIES="${args[1]:-}"; COUNTRIES_SET=1; args=("${args[@]:2}") ;;
+      --free-tv-countries) FREE_TV_COUNTRIES="${args[1]:-}"; FREE_TV_SET=1; args=("${args[@]:2}") ;;
       --m3u-url)         CUSTOM_M3U_URLS+=("${args[1]:-}"); CUSTOM_M3U_SET=1; args=("${args[@]:2}") ;;
       --epg-url)         CUSTOM_EPG_URLS+=("${args[1]:-}"); CUSTOM_EPG_SET=1; args=("${args[@]:2}") ;;
       --update)          MODE="update"; args=("${args[@]:1}") ;;
@@ -546,6 +579,7 @@ push_and_run_inner() { # CT-ID
       JELLYFIN_PORT="$JELLYFIN_PORT" \
       TZ="$TZ_NAME" \
       IPTV_COUNTRIES="$IPTV_COUNTRIES" \
+      FREE_TV_COUNTRIES="$FREE_TV_COUNTRIES" \
       CUSTOM_M3U_URLS="$m3u_env" \
       CUSTOM_EPG_URLS="$epg_env" \
       bash -c "set -o pipefail; bash /root/tvrecorder-inner.sh 2>&1 | tee /var/log/tvrecorder-setup.log"
@@ -638,6 +672,9 @@ print_summary() {
     echo "         iptv-org-Vorbelegung: keine (--countries none)"
   else
     echo "         iptv-org-Länder: ${IPTV_COUNTRIES} (M3U: countries/<cc>.m3u; EPG: epgshare01, soweit bekannt)"
+  fi
+  if [ -n "$FREE_TV_COUNTRIES" ]; then
+    echo "         Free-TV/IPTV-Länder: ${FREE_TV_COUNTRIES} (M3U: playlists/playlist_<slug>.m3u8; EPG: epgshare01, soweit bekannt)"
   fi
   if [ ${#CUSTOM_M3U_URLS[@]} -gt 0 ] || [ ${#CUSTOM_EPG_URLS[@]} -gt 0 ]; then
     echo "         Eigene Quellen: ${#CUSTOM_M3U_URLS[@]} M3U, ${#CUSTOM_EPG_URLS[@]} EPG (URLs in /opt/tvrecorder/.env)"
@@ -748,6 +785,8 @@ apply_env_defaults() { # CT-ID – nicht explizit gesetzte Ports/TZ/Quellen aus 
         if [ "$TZ_SET" -eq 0 ] && [ -n "$val" ]; then TZ_NAME="$val"; fi ;;
       IPTV_COUNTRIES)
         if [ "$COUNTRIES_SET" -eq 0 ] && [ -n "$val" ]; then IPTV_COUNTRIES="$val"; fi ;;
+      FREE_TV_COUNTRIES)
+        if [ "$FREE_TV_SET" -eq 0 ] && [ -n "$val" ]; then FREE_TV_COUNTRIES="$val"; fi ;;
       CUSTOM_M3U_URLS)
         if [ "$CUSTOM_M3U_SET" -eq 0 ] && [ -n "$val" ]; then
           urls=()
@@ -814,7 +853,7 @@ do_status() {
   echo "Dispatcharr: http://${ip:-<ip>}:${WEB_PORT}  (HTTP ${dcode:-000})"
   echo "Jellyfin:    http://${ip:-<ip>}:${JELLYFIN_PORT}  (HTTP ${jcode:-000})"
   echo "Aufnahmen:   ${APP_DIR}/recordings"
-  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
+  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, free-tv=${FREE_TV_COUNTRIES:-keine}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
   if [ -n "$ps_out" ]; then
     echo "Dienste:"
     printf '%s\n' "$ps_out" | sed 's/^/  /'

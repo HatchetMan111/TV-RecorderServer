@@ -26,6 +26,7 @@ eigenem Server, ohne Windows und ohne Cloud-Zwang:
 | Öffentlich-rechtliche Sender (ARD, ZDF, Arte, 3sat, KiKA, phoenix, ONE, tagesschau24, Regionale) | ✅ offizielle Live-Streams |
 | Freie FAST-Sender (Pluto TV, Samsung TV Plus, Rakuten, Plex Free …) | ✅ über öffentliche M3U-Listen |
 | iptv-org-Länderlisten / Weltliste | ⚠️ Mix aus offiziellen/freien und inoffiziellen Streams – viele tot oder geo-blockiert. Nur legal/frei empfangbare Sender nutzen (siehe *Weltweite iptv-org-Listen*). |
+| Free-TV/IPTV-Länderlisten | ✅ kuratierte Liste offiziell frei empfangbarer Sender – nativ per `--free-tv-countries de,au` (siehe *Free-TV/IPTV*). |
 | Eigene M3U-Playlist / Xtream-Codes-Zugang | ✅ im Dispatcharr-UI oder per `--m3u-url` / `--epg-url` |
 | RTL, ProSieben, SAT.1, Kabel Eins … | ⚠️ nur über einen eigenen **legalen** Provider (M3U/Xtream). Waipu.tv/Zattoo/Magenta-Streams sind DRM-geschützt und in Open-Source-Recordern nicht nutzbar. |
 | Netflix, Amazon Prime & Co. | ❌ DRM-geschützt, nicht Teil dieser Lösung |
@@ -81,6 +82,7 @@ HTTP-Bereitschaft.
 | `--recordings-path <p>` | – | Host-Pfad für Aufnahmen, wird nach `/opt/tvrecorder/recordings` gemountet (nur bei Neuinstallation; bleibt beim Uninstall erhalten) |
 | `--tz <zone>` | `Europe/Berlin` | Zeitzone |
 | `--countries <liste>` | `de` | iptv-org-Länder als ISO-3166-1-alpha-2-Codes, kommagetrennt (z. B. `de,at,ch,it,gb`) – `world` für die Weltliste (`index.country.m3u`) oder `none` zum Deaktivieren. EPG wird passend über epgshare01 vorgeladen, soweit bekannt. |
+| `--free-tv-countries <liste>` | – | Kuratierte **Free-TV/IPTV**-Länder (ISO-2 wie `de,au` oder Slug wie `germany,australia`; `world` für die Weltliste) – z. B. `de,au`. Wird als `freetv-<cc>.m3u` gespeichert; EPG passend über epgshare01, soweit bekannt (z. B. `AU1` für Australien). |
 | `--m3u-url <url>` | – | Eigene M3U-Playlist zusätzlich vorladen; mehrfach angebbar. Wird als `custom-m3u-N.m3u` gespeichert. |
 | `--epg-url <url>` | – | Eigene XMLTV-EPG-Quelle zusätzlich vorladen; mehrfach angebbar. Wird als `custom-epg-N.xml[.gz]` gespeichert. |
 | `--update` | – | Stack/Compose aktualisieren, Daten + Aufnahmen bleiben; gespeicherte Quellen aus `.env` werden übernommen, sofern nicht explizit überschrieben |
@@ -98,9 +100,11 @@ bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/TV-Record
 
 - `--update` lädt die neuesten Images (`docker compose pull`) und schreibt
   Compose/.env neu; vorhandene Ports, Zeitzone und Quellen (`--countries`,
-  `--m3u-url`, `--epg-url`) aus `.env` bleiben erhalten, sofern nicht explizit
-  überschrieben. `/opt/tvrecorder/data` und Aufnahmen bleiben unangetastet.
-  Beispiel für einen Quellenwechsel: `--update --countries de,at,ch`.
+  `--free-tv-countries`, `--m3u-url`, `--epg-url`) aus `.env` bleiben erhalten,
+  sofern nicht explizit überschrieben. `/opt/tvrecorder/data` und Aufnahmen
+  bleiben unangetastet.
+  Beispiele: `--update --countries de,at,ch` oder
+  `--update --free-tv-countries de,au`.
 - `--uninstall --yes` löscht den LXC (`pct destroy --purge`). Ein externer
   `--recordings-path` auf dem Host bleibt bestehen.
 
@@ -220,6 +224,45 @@ sind DRM-geschützt und nicht nutzbar. (Keine Rechtsberatung.)
 `/opt/tvrecorder/.env` gespeichert (Rechte 600) und in der Installer-Ausgabe
 nicht im Klartext ausgegeben, da Playlist-URLs Zugangsdaten enthalten können.
 `.env`, Backups und Logs entsprechend schützen.
+
+#### Free-TV/IPTV (kuratierte Länderlisten, nativ über `--free-tv-countries`)
+
+[`Free-TV/IPTV`](https://github.com/Free-TV/IPTV) ist eine kuratierte
+„Quality over Quantity“-Liste offiziell frei empfangbarer Sender (keine
+Pay-TV-Sender, keine RTL/ProSieben/SAT.1). Neben der Weltliste gibt es
+Länderlisten unter
+`https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_<slug>.m3u8`
+(z. B. `germany`, `australia`, `austria`, `switzerland`, `uk`, `usa`).
+
+Der Installer unterstützt das nativ mit `--free-tv-countries`:
+
+```bash
+# Installer-Aufruf (One-Liner von oben) jeweils mit:
+#   Free-TV Deutschland:        --countries none --free-tv-countries de
+#   Deutschland + Australien:   --free-tv-countries de,au
+#   Nur Australien:             --countries none --free-tv-countries au
+#   Slugs statt ISO-Codes:      --free-tv-countries germany,australia
+#   Free-TV-Weltliste:          --free-tv-countries world
+```
+
+- Dateien: `/data/m3us/freetv-<cc>.m3u` (z. B. `freetv-de.m3u`,
+  `freetv-au.m3u`, `freetv-world.m3u`); EPG passend über epgshare01, soweit
+  bekannt (für `au` z. B. `epg_ripper_AU1.xml.gz`), sonst Warnung + `--epg-url`.
+- Die Free-TV-Deutschlandliste hat **35 Sender** (Das Erste, ZDF, 3sat, ARTE,
+  KiKA, ONE, Phoenix, tagesschau24, ZDFinfo/neo, ARD-Regionalsender, Deluxe
+  Music, Euronews, Welt) – deutlich sauberer als die große iptv-org-DE-Liste.
+  Standardmäßig lädt `--countries de` weiterhin iptv-org DE; wer nur die
+  kuratierte DE-Liste will, setzt `--countries none --free-tv-countries de`.
+- Australien: 26 Sender (10, ABC, SBS, Seven, Nine, 10 Peach/Bold/Shake,
+  ABC Kids/Me/News, SBS Viceland/World Movies/Food, NITV, 7two/7mate/7flix,
+  Racing.com, 9Gem/9Go!/9Life/9Rush, C31 Melbourne). Manche Streams sind
+  geo-blockiert (`Ⓖ` in der Liste) – aus Deutschland können einzelne Sender
+  trotzdem laufen, ggf. ist ein VPN/Proxy mit AU-Ausgang nötig.
+- Symbole in den Listennamen: `Ⓖ` = GeoIP-Blocking, `Ⓢ` = SD, `Ⓨ` =
+  YouTube-Live (kann in Dispatcharr ggf. Probleme machen).
+- Für Dauerbetrieb im Dispatcharr-UI den jeweiligen Free-TV-URL als
+  Remote-M3U-Konto mit Refresh-Intervall anlegen; die vorgeladene Datei ist
+  ein Snapshot und wird nur bei `--update` erneuert.
 
 ### 3. Sender & TV-Guide
 
@@ -460,10 +503,10 @@ Der Mock-Harness (`harness/run.sh`) startet den Installer in einer gemockten
 Proxmox-Umgebung (`unshare -rm`, Fake-`pct`/`pveam`/`pvesm`/`pvesh`/`wget`/
 `curl`/`apt-get`/`docker`/`systemctl`), führt das echte Inner-Skript gegen
 einen Mock-Root aus und prüft CT-Erstellung, Compose/.env, M3U/EPG-Vorladen
-(Standard DE, mehrere Länder, Weltliste, `none`, eigene URLs, EPG-Mapping,
-Manifest-Cleanup), Pull/Up, Health-Warte, `--recordings-path`,
-Update/Status/Uninstall und Fehlerpfade. Voraussetzung: `bash`, `unshare`,
-`python3` mit PyYAML.
+(Standard DE, iptv-org-Länder, Weltliste, `none`, Free-TV/IPTV-Länder inkl.
+ISO-/Slug-Auflösung und Dedupe, eigene URLs, EPG-Mapping, Manifest-Cleanup),
+Pull/Up, Health-Warte, `--recordings-path`, Update/Status/Uninstall und
+Fehlerpfade. Voraussetzung: `bash`, `unshare`, `python3` mit PyYAML.
 
 Projektstruktur:
 
