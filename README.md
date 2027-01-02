@@ -83,6 +83,7 @@ HTTP-Bereitschaft.
 | `--tz <zone>` | `Europe/Berlin` | Zeitzone |
 | `--countries <liste>` | `de` | iptv-org-Länder als ISO-3166-1-alpha-2-Codes, kommagetrennt (z. B. `de,at,ch,it,gb`) – `world` für die Weltliste (`index.country.m3u`) oder `none` zum Deaktivieren. EPG wird passend über epgshare01 vorgeladen, soweit bekannt. |
 | `--free-tv-countries <liste>` | – | Kuratierte **Free-TV/IPTV**-Länder (ISO-2 wie `de,au` oder Slug wie `germany,australia`; `world` für die Weltliste) – z. B. `de,au`. Wird als `freetv-<cc>.m3u` gespeichert; EPG passend über epgshare01, soweit bekannt (z. B. `AU1` für Australien). |
+| `--free-tv-world` | – | Lädt die **Free-TV/IPTV-Weltliste** (`playlist.m3u8`, ca. 2.200 Einträge) zusätzlich zu `--free-tv-countries` als `freetv-world.m3u` (kein automatisches EPG; Gruppen in Dispatcharr filtern). |
 | `--m3u-url <url>` | – | Eigene M3U-Playlist zusätzlich vorladen; mehrfach angebbar. Wird als `custom-m3u-N.m3u` gespeichert. |
 | `--epg-url <url>` | – | Eigene XMLTV-EPG-Quelle zusätzlich vorladen; mehrfach angebbar. Wird als `custom-epg-N.xml[.gz]` gespeichert. |
 | `--update` | – | Stack/Compose aktualisieren, Daten + Aufnahmen bleiben; gespeicherte Quellen aus `.env` werden übernommen, sofern nicht explizit überschrieben |
@@ -243,6 +244,7 @@ Der Installer unterstützt das nativ mit `--free-tv-countries`:
 #   Nur Australien:             --countries none --free-tv-countries au
 #   Slugs statt ISO-Codes:      --free-tv-countries germany,australia
 #   Free-TV-Weltliste:          --free-tv-countries world
+#   Weltliste zusätzlich zu DE/AU: --free-tv-countries de,au --free-tv-world
 ```
 
 - Dateien: `/data/m3us/freetv-<cc>.m3u` (z. B. `freetv-de.m3u`,
@@ -263,6 +265,32 @@ Der Installer unterstützt das nativ mit `--free-tv-countries`:
 - Für Dauerbetrieb im Dispatcharr-UI den jeweiligen Free-TV-URL als
   Remote-M3U-Konto mit Refresh-Intervall anlegen; die vorgeladene Datei ist
   ein Snapshot und wird nur bei `--update` erneuert.
+- `--free-tv-world` lädt die komplette Free-TV-Weltliste **zusätzlich** zu den
+  gewählten Länderlisten (Datei `freetv-world.m3u`); ohne
+  `--free-tv-countries` entspricht das `--free-tv-countries world`. Die
+  Weltliste enthält alle Länder als Gruppen (`Germany`, `Australia`, `UK`, …),
+  aber kein automatisches EPG und viele geo-blockierte/tote Streams.
+
+#### Waipu-/Zattoo-Nähe, VPN und Grenzen
+
+- **Was der Stack leistet:** Live-TV im Browser (Dispatcharr-Player),
+  TV-Guide/EPG, Einzel-/Serienaufnahmen, Comskip, eigene Senderlisten,
+  Multiuser, Jellyfin als Player/Aufnahmebibliothek und M3U/XC/HDHR-Ausgabe
+  für weitere Clients – damit kommt er funktional nah an Waipu/Zattoo heran.
+- **Was fehlt:** Die lizenzierten deutschen Privatsender (RTL, ProSieben,
+  SAT.1, VOX, Kabel Eins …) sind über Waipu/Zattoo DRM-geschützt und nicht in
+  Open-Source-Recordern nutzbar; Cloud-DVR/Catch-up gibt es nur, wenn der
+  Provider ein Archiv mitbringt. iptv-org führt teils inoffizielle Restreams
+  solcher Sender (unzuverlässig und rechtlich heikel), Free-TV/IPTV bewusst
+  nur offiziell frei empfangbare Sender. Für legale Privatsender: DVB-T2-Tuner
+  (free-to-air) oder ein lizenzierter IPTV-Provider mit M3U/Xtream-Zugang.
+- **VPN:** Für deutsche Sender aus Deutschland ist **kein VPN nötig** (viele
+  Streams sind ohnehin auf DE geo-blockiert). Für ausländische Free-TV-Listen
+  (z. B. Australien, USA) können Geo-Blocks einzelne Sender blockieren – ein
+  VPN mit passendem Ausgangsland kann helfen, ist aber nicht garantiert und
+  kann gegen Nutzungsbedingungen verstoßen. Bei DRM-geschützten Waipu/Zattoo-
+  Streams oder fehlenden Lizenzen hilft ein VPN **nicht**; es macht
+  inoffizielle Restreams auch nicht legal.
 
 ### 3. Sender & TV-Guide
 

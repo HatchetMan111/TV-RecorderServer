@@ -25,6 +25,7 @@ RECORDINGS_DIR="${APP_DIR}/recordings"
 
 IPTV_COUNTRIES="${IPTV_COUNTRIES:-de}"
 FREE_TV_COUNTRIES="${FREE_TV_COUNTRIES:-}"
+FREE_TV_WORLD="${FREE_TV_WORLD:-0}"
 CUSTOM_M3U_URLS="${CUSTOM_M3U_URLS:-}"
 CUSTOM_EPG_URLS="${CUSTOM_EPG_URLS:-}"
 IPTV_ORG_BASE="https://iptv-org.github.io/iptv"
@@ -102,6 +103,7 @@ JELLYFIN_PORT=${JF_PORT}
 TZ=${TZ_NAME}
 IPTV_COUNTRIES=${IPTV_COUNTRIES}
 FREE_TV_COUNTRIES=${FREE_TV_COUNTRIES}
+FREE_TV_WORLD=${FREE_TV_WORLD}
 CUSTOM_M3U_URLS=${CUSTOM_M3U_URLS}
 CUSTOM_EPG_URLS=${CUSTOM_EPG_URLS}
 EOF
@@ -367,7 +369,7 @@ epg_download() { # CODE
 
 preseed_sources() {
     # Best effort: schlägt ein Download fehl, läuft das Setup trotzdem weiter.
-    local cc code url u dest ext idx token resolved slug epg_code
+    local cc code url u dest ext idx token resolved slug epg_code want_ftv_world
     local -a countries=() ftv_countries=() custom_m3us=() custom_epgs=()
     local -A ftv_seen=()
     MANAGED_FILES=()
@@ -406,8 +408,12 @@ preseed_sources() {
             done ;;
     esac
 
-    if [ -n "$FREE_TV_COUNTRIES" ]; then
-        IFS=',' read -r -a ftv_countries <<< "$FREE_TV_COUNTRIES"
+    want_ftv_world=0
+    if [ "$FREE_TV_WORLD" = "1" ]; then want_ftv_world=1; fi
+    if [ -n "$FREE_TV_COUNTRIES" ] || [ "$want_ftv_world" -eq 1 ]; then
+        if [ -n "$FREE_TV_COUNTRIES" ]; then
+            IFS=',' read -r -a ftv_countries <<< "$FREE_TV_COUNTRIES"
+        fi
         for token in ${ftv_countries[@]+"${ftv_countries[@]}"}; do
             token="$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
             [ -n "$token" ] || continue
@@ -423,10 +429,7 @@ preseed_sources() {
             fi
             ftv_seen[$code]=1
             if [ "$code" = "world" ]; then
-                m3u_download "free-tv world" "${FREE_TV_BASE}/playlist.m3u8" "freetv-world.m3u" 120 1
-                if is_managed "m3us/freetv-world.m3u"; then
-                    warn "Free-TV-Weltliste geladen: viele Kanäle – in Dispatcharr nur benötigte Gruppen aktivieren; kein automatisches EPG (ggf. --epg-url nutzen)"
-                fi
+                want_ftv_world=1
                 continue
             fi
             m3u_download "free-tv ${code^^}" "${FREE_TV_BASE}/playlists/playlist_${slug}.m3u8" "freetv-${code}.m3u" 90 1
@@ -437,6 +440,12 @@ preseed_sources() {
                 warn "Kein automatisches EPG für Free-TV-Land '${code}' bekannt – ggf. --epg-url nutzen"
             fi
         done
+        if [ "$want_ftv_world" -eq 1 ]; then
+            m3u_download "free-tv world" "${FREE_TV_BASE}/playlist.m3u8" "freetv-world.m3u" 120 1
+            if is_managed "m3us/freetv-world.m3u"; then
+                warn "Free-TV-Weltliste geladen: viele Kanäle – in Dispatcharr nur benötigte Gruppen aktivieren; kein automatisches EPG (ggf. --epg-url nutzen)"
+            fi
+        fi
     fi
 
     if [ -n "$CUSTOM_M3U_URLS" ]; then

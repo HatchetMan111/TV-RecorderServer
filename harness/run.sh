@@ -656,6 +656,7 @@ assert_out "--jellyfin-port"
 assert_out "--recordings-path"
 assert_out "--countries"
 assert_out "--free-tv-countries"
+assert_out "--free-tv-world"
 assert_out "--m3u-url"
 assert_out "--epg-url"
 run_case timeout 60 "$MK/mock-runner.sh" --bogus
@@ -1152,6 +1153,44 @@ assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xm
 assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^FREE_TV_COUNTRIES=world$"
 assert_calls 1 "Free-TV/IPTV/master/playlist.m3u8"
 
+t "Free-TV/IPTV Weltliste zusätzlich (--free-tv-world)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none --free-tv-countries de,au --free-tv-world
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/freetv-de.m3u"
+assert_out "M3U vorgeladen: /data/m3us/freetv-au.m3u"
+assert_out "M3U vorgeladen: /data/m3us/freetv-world.m3u"
+assert_out "Free-TV-Weltliste geladen"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-de.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-au.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-world.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AU1.xml.gz"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^FREE_TV_COUNTRIES=de,au$"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^FREE_TV_WORLD=1$"
+assert_calls_eq 1 "Free-TV/IPTV/master/playlist.m3u8"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.preseed-manifest" "m3us/freetv-world.m3u"
+
+t "Free-TV/IPTV Weltliste allein (--free-tv-world)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none --free-tv-world
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/freetv-world.m3u"
+assert_out "Free-TV-Weltliste geladen"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-world.m3u"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-de.m3u"
+assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_DE1.xml.gz"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^FREE_TV_WORLD=1$"
+assert_calls_eq 1 "Free-TV/IPTV/master/playlist.m3u8"
+
+t "Free-TV/IPTV world + --free-tv-world lädt Weltliste nur einmal"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none --free-tv-countries world --free-tv-world
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/freetv-world.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-world.m3u"
+assert_calls_eq 1 "Free-TV/IPTV/master/playlist.m3u8"
+
 t "Free-TV/IPTV nicht ladbar → Warnung, Setup läuft weiter"
 reset_state
 touch "$HS/freetv_fail"
@@ -1171,6 +1210,7 @@ JELLYFIN_PORT=8096
 TZ=Europe/Berlin
 IPTV_COUNTRIES=de,at
 FREE_TV_COUNTRIES=au
+FREE_TV_WORLD=1
 CUSTOM_M3U_URLS=https://custom.example/persist.m3u
 CUSTOM_EPG_URLS=https://custom.example/guide.xml.gz
 EOF
@@ -1182,16 +1222,19 @@ assert_out "EPG vorgeladen: /data/epgs/epg_ripper_DE1.xml.gz"
 assert_out "EPG vorgeladen: /data/epgs/epg_ripper_AT1.xml.gz"
 assert_out "M3U vorgeladen: /data/m3us/freetv-au.m3u"
 assert_out "EPG vorgeladen: /data/epgs/epg_ripper_AU1.xml.gz"
+assert_out "M3U vorgeladen: /data/m3us/freetv-world.m3u"
 assert_out "M3U vorgeladen: /data/m3us/custom-m3u-1.m3u"
 assert_out "EPG vorgeladen: /data/epgs/custom-epg-1.xml.gz"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-at.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AT1.xml.gz"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-au.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AU1.xml.gz"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-world.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/custom-m3u-1.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/custom-epg-1.xml.gz"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "IPTV_COUNTRIES=de,at"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "FREE_TV_COUNTRIES=au"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "FREE_TV_WORLD=1"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_M3U_URLS=https://custom.example/persist.m3u"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_EPG_URLS=https://custom.example/guide.xml.gz"
 assert_calls_eq 0 "pct create"

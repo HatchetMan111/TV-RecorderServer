@@ -72,6 +72,7 @@ IPTV_COUNTRIES="$DEFAULT_COUNTRIES"
 COUNTRIES_SET=0
 FREE_TV_COUNTRIES=""
 FREE_TV_SET=0
+FREE_TV_WORLD=0
 CUSTOM_M3U_URLS=()
 CUSTOM_M3U_SET=0
 CUSTOM_EPG_URLS=()
@@ -170,6 +171,9 @@ Optionen:
                          Slug wie germany,australia; "world" für alle) – z. B.
                          "de,au". Nativ vorgeladen als freetv-<cc>.m3u; EPG
                          passend über epgshare01, soweit bekannt. (Standard: leer)
+  --free-tv-world        Free-TV/IPTV-Weltliste (playlist.m3u8, ca. 2.200
+                         Einträge) zusätzlich zu --free-tv-countries vorladen
+                         (freetv-world.m3u; kein automatisches EPG)
   --m3u-url <url>        Eigene M3U-Playlist zusätzlich vorladen (mehrfach erlaubt)
   --epg-url <url>        Eigene XMLTV-EPG-Quelle zusätzlich vorladen (mehrfach erlaubt)
 
@@ -339,6 +343,7 @@ parse_args() {
       --tz)              TZ_NAME="${args[1]:-}"; TZ_SET=1; args=("${args[@]:2}") ;;
       --countries)       IPTV_COUNTRIES="${args[1]:-}"; COUNTRIES_SET=1; args=("${args[@]:2}") ;;
       --free-tv-countries) FREE_TV_COUNTRIES="${args[1]:-}"; FREE_TV_SET=1; args=("${args[@]:2}") ;;
+      --free-tv-world)   FREE_TV_WORLD=1; args=("${args[@]:1}") ;;
       --m3u-url)         CUSTOM_M3U_URLS+=("${args[1]:-}"); CUSTOM_M3U_SET=1; args=("${args[@]:2}") ;;
       --epg-url)         CUSTOM_EPG_URLS+=("${args[1]:-}"); CUSTOM_EPG_SET=1; args=("${args[@]:2}") ;;
       --update)          MODE="update"; args=("${args[@]:1}") ;;
@@ -580,6 +585,7 @@ push_and_run_inner() { # CT-ID
       TZ="$TZ_NAME" \
       IPTV_COUNTRIES="$IPTV_COUNTRIES" \
       FREE_TV_COUNTRIES="$FREE_TV_COUNTRIES" \
+      FREE_TV_WORLD="$FREE_TV_WORLD" \
       CUSTOM_M3U_URLS="$m3u_env" \
       CUSTOM_EPG_URLS="$epg_env" \
       bash -c "set -o pipefail; bash /root/tvrecorder-inner.sh 2>&1 | tee /var/log/tvrecorder-setup.log"
@@ -642,6 +648,8 @@ print_summary() {
   local ctid=$1 ip=$2
   local durl="http://${ip:-<container-ip>}:${WEB_PORT}"
   local jurl="http://${ip:-<container-ip>}:${JELLYFIN_PORT}"
+  local ftv_label="${FREE_TV_COUNTRIES:-keine}"
+  if [ "$FREE_TV_WORLD" = "1" ]; then ftv_label="${ftv_label}+world"; fi
   echo
   local bar="──────────────────────────────────────────────────────────────"
   echo "${C_OK}${C_BOLD}╭${bar}╮${C_RESET}"
@@ -673,8 +681,8 @@ print_summary() {
   else
     echo "         iptv-org-Länder: ${IPTV_COUNTRIES} (M3U: countries/<cc>.m3u; EPG: epgshare01, soweit bekannt)"
   fi
-  if [ -n "$FREE_TV_COUNTRIES" ]; then
-    echo "         Free-TV/IPTV-Länder: ${FREE_TV_COUNTRIES} (M3U: playlists/playlist_<slug>.m3u8; EPG: epgshare01, soweit bekannt)"
+  if [ -n "$FREE_TV_COUNTRIES" ] || [ "$FREE_TV_WORLD" = "1" ]; then
+    echo "         Free-TV/IPTV: ${ftv_label} (M3U: playlists/playlist_<slug>.m3u8; EPG: epgshare01, soweit bekannt)"
   fi
   if [ ${#CUSTOM_M3U_URLS[@]} -gt 0 ] || [ ${#CUSTOM_EPG_URLS[@]} -gt 0 ]; then
     echo "         Eigene Quellen: ${#CUSTOM_M3U_URLS[@]} M3U, ${#CUSTOM_EPG_URLS[@]} EPG (URLs in /opt/tvrecorder/.env)"
@@ -787,6 +795,8 @@ apply_env_defaults() { # CT-ID – nicht explizit gesetzte Ports/TZ/Quellen aus 
         if [ "$COUNTRIES_SET" -eq 0 ] && [ -n "$val" ]; then IPTV_COUNTRIES="$val"; fi ;;
       FREE_TV_COUNTRIES)
         if [ "$FREE_TV_SET" -eq 0 ] && [ -n "$val" ]; then FREE_TV_COUNTRIES="$val"; fi ;;
+      FREE_TV_WORLD)
+        if [ "$val" = "1" ] || [ "$val" = "true" ]; then FREE_TV_WORLD=1; fi ;;
       CUSTOM_M3U_URLS)
         if [ "$CUSTOM_M3U_SET" -eq 0 ] && [ -n "$val" ]; then
           urls=()
@@ -830,7 +840,7 @@ http_code_from_ct() { # CT-ID URL
 }
 
 do_status() {
-  local id ip status dcode jcode ps_out
+  local id ip status dcode jcode ps_out ftv_label
   id="$(resolve_ct_id)"
   if [ -z "$id" ]; then
     msg_info "Kein Container mit Hostname '$CT_HOSTNAME' gefunden."
@@ -853,7 +863,9 @@ do_status() {
   echo "Dispatcharr: http://${ip:-<ip>}:${WEB_PORT}  (HTTP ${dcode:-000})"
   echo "Jellyfin:    http://${ip:-<ip>}:${JELLYFIN_PORT}  (HTTP ${jcode:-000})"
   echo "Aufnahmen:   ${APP_DIR}/recordings"
-  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, free-tv=${FREE_TV_COUNTRIES:-keine}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
+  ftv_label="${FREE_TV_COUNTRIES:-keine}"
+  if [ "$FREE_TV_WORLD" = "1" ]; then ftv_label="${ftv_label}+world"; fi
+  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, free-tv=${ftv_label}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
   if [ -n "$ps_out" ]; then
     echo "Dienste:"
     printf '%s\n' "$ps_out" | sed 's/^/  /'
