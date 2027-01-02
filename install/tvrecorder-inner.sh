@@ -26,10 +26,12 @@ RECORDINGS_DIR="${APP_DIR}/recordings"
 IPTV_COUNTRIES="${IPTV_COUNTRIES:-de}"
 FREE_TV_COUNTRIES="${FREE_TV_COUNTRIES:-}"
 FREE_TV_WORLD="${FREE_TV_WORLD:-0}"
+M3U_CODES="${M3U_CODES:-}"
 CUSTOM_M3U_URLS="${CUSTOM_M3U_URLS:-}"
 CUSTOM_EPG_URLS="${CUSTOM_EPG_URLS:-}"
 IPTV_ORG_BASE="https://iptv-org.github.io/iptv"
 FREE_TV_BASE="https://raw.githubusercontent.com/Free-TV/IPTV/master"
+M3U_CODES_BASE="https://m3u.codes/playlists"
 EPGSHARE_BASE="https://epgshare01.online/epgshare01"
 PRESEED_MANIFEST="${APP_DIR}/.preseed-manifest"
 
@@ -104,6 +106,7 @@ TZ=${TZ_NAME}
 IPTV_COUNTRIES=${IPTV_COUNTRIES}
 FREE_TV_COUNTRIES=${FREE_TV_COUNTRIES}
 FREE_TV_WORLD=${FREE_TV_WORLD}
+M3U_CODES=${M3U_CODES}
 CUSTOM_M3U_URLS=${CUSTOM_M3U_URLS}
 CUSTOM_EPG_URLS=${CUSTOM_EPG_URLS}
 EOF
@@ -370,8 +373,8 @@ epg_download() { # CODE
 preseed_sources() {
     # Best effort: schlägt ein Download fehl, läuft das Setup trotzdem weiter.
     local cc code url u dest ext idx token resolved slug epg_code want_ftv_world
-    local -a countries=() ftv_countries=() custom_m3us=() custom_epgs=()
-    local -A ftv_seen=()
+    local -a countries=() ftv_countries=() m3u_codes=() custom_m3us=() custom_epgs=()
+    local -A ftv_seen=() codes_seen=()
     MANAGED_FILES=()
     load_old_manifest
     mkdir -p "${DISPATCHARR_DATA}/m3us" "${DISPATCHARR_DATA}/epgs" \
@@ -446,6 +449,21 @@ preseed_sources() {
                 warn "Free-TV-Weltliste geladen: viele Kanäle – in Dispatcharr nur benötigte Gruppen aktivieren; kein automatisches EPG (ggf. --epg-url nutzen)"
             fi
         fi
+    fi
+
+    if [ -n "$M3U_CODES" ]; then
+        IFS=',' read -r -a m3u_codes <<< "$M3U_CODES"
+        for token in ${m3u_codes[@]+"${m3u_codes[@]}"}; do
+            token="$(printf '%s' "$token" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+            [ -n "$token" ] || continue
+            case "$token" in
+                world|spanish|brazil|arabic|football|foot) ;;
+                *) warn "Ungültige m3u.codes-Liste ignoriert: '${token}'"; continue ;;
+            esac
+            if [ -n "${codes_seen[$token]+x}" ]; then continue; fi
+            codes_seen[$token]=1
+            m3u_download "m3u.codes ${token}" "${M3U_CODES_BASE}/${token}.m3u" "m3ucodes-${token}.m3u" 60 1
+        done
     fi
 
     if [ -n "$CUSTOM_M3U_URLS" ]; then

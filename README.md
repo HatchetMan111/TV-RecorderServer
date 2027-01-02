@@ -27,6 +27,7 @@ eigenem Server, ohne Windows und ohne Cloud-Zwang:
 | Freie FAST-Sender (Pluto TV, Samsung TV Plus, Rakuten, Plex Free …) | ✅ über öffentliche M3U-Listen |
 | iptv-org-Länderlisten / Weltliste | ⚠️ Mix aus offiziellen/freien und inoffiziellen Streams – viele tot oder geo-blockiert. Nur legal/frei empfangbare Sender nutzen (siehe *Weltweite iptv-org-Listen*). |
 | Free-TV/IPTV-Länderlisten | ✅ kuratierte Liste offiziell frei empfangbarer Sender – nativ per `--free-tv-countries de,au` (siehe *Free-TV/IPTV*). |
+| m3u.codes-Listen | ✅ kleine kuratierte Nachrichten-/Sport-Listen – nativ per `--m3u-codes world,football` bzw. `all` (siehe *m3u.codes-Listen*). |
 | Eigene M3U-Playlist / Xtream-Codes-Zugang | ✅ im Dispatcharr-UI oder per `--m3u-url` / `--epg-url` |
 | RTL, ProSieben, SAT.1, Kabel Eins … | ⚠️ nur über einen eigenen **legalen** Provider (M3U/Xtream). Waipu.tv/Zattoo/Magenta-Streams sind DRM-geschützt und in Open-Source-Recordern nicht nutzbar. |
 | Netflix, Amazon Prime & Co. | ❌ DRM-geschützt, nicht Teil dieser Lösung |
@@ -86,6 +87,7 @@ HTTP-Bereitschaft.
 | `--free-tv-world` | – | Lädt die **Free-TV/IPTV-Weltliste** (`playlist.m3u8`, ca. 2.200 Einträge) zusätzlich zu `--free-tv-countries` als `freetv-world.m3u` (kein automatisches EPG; Gruppen in Dispatcharr filtern). |
 | `--m3u-url <url>` | – | Eigene M3U-Playlist zusätzlich vorladen; mehrfach angebbar. Wird als `custom-m3u-N.m3u` gespeichert. |
 | `--epg-url <url>` | – | Eigene XMLTV-EPG-Quelle zusätzlich vorladen; mehrfach angebbar. Wird als `custom-epg-N.xml[.gz]` gespeichert. |
+| `--m3u-codes <liste>` | – | m3u.codes-Listen nativ vorladen: `world`, `spanish`, `brazil`, `arabic`, `football`, `foot`, `all` (kommagetrennt) oder `none` zum Deaktivieren. Wird als `m3ucodes-<name>.m3u` gespeichert (kein automatisches EPG). |
 | `--update` | – | Stack/Compose aktualisieren, Daten + Aufnahmen bleiben; gespeicherte Quellen aus `.env` werden übernommen, sofern nicht explizit überschrieben |
 | `--status` | – | Container-, Dienst- und URL-Status |
 | `--uninstall` | – | Container entfernen (fragt nach; `--yes` ohne Frage) |
@@ -270,6 +272,25 @@ Der Installer unterstützt das nativ mit `--free-tv-countries`:
   `--free-tv-countries` entspricht das `--free-tv-countries world`. Die
   Weltliste enthält alle Länder als Gruppen (`Germany`, `Australia`, `UK`, …),
   aber kein automatisches EPG und viele geo-blockierte/tote Streams.
+
+#### m3u.codes-Listen (nativ über `--m3u-codes`)
+
+[m3u.codes](https://m3u.codes/guides/free-public-iptv-playlist/) pflegt zusätzlich
+kleine, getestete Listen (Nachrichten/Sport, ca. 11–36 Sender je Liste) unter
+`https://m3u.codes/playlists/<name>.m3u`:
+`world` (31), `spanish` (36), `brazil` (32), `arabic` (30), `football` (11),
+`foot` (12). Der Installer lädt sie nativ als `/data/m3us/m3ucodes-<name>.m3u`:
+
+```bash
+# Installer-Aufruf (One-Liner von oben) jeweils mit:
+#   Einzelne Listen:  --m3u-codes world,football
+#   Alle sechs:       --m3u-codes all
+#   Deaktivieren:     --m3u-codes none
+```
+
+Sie ergänzen die großen Listen um internationale Nachrichten-/Sportkanäle,
+haben aber **kein automatisches EPG**; die Sender erscheinen im Dispatcharr
+als eigene M3U-Konten und werden im Auto-Import automatisch erkannt.
 
 #### Waipu-/Zattoo-Nähe, VPN und Grenzen
 
@@ -532,9 +553,10 @@ Proxmox-Umgebung (`unshare -rm`, Fake-`pct`/`pveam`/`pvesm`/`pvesh`/`wget`/
 `curl`/`apt-get`/`docker`/`systemctl`), führt das echte Inner-Skript gegen
 einen Mock-Root aus und prüft CT-Erstellung, Compose/.env, M3U/EPG-Vorladen
 (Standard DE, iptv-org-Länder, Weltliste, `none`, Free-TV/IPTV-Länder inkl.
-ISO-/Slug-Auflösung und Dedupe, eigene URLs, EPG-Mapping, Manifest-Cleanup),
-Pull/Up, Health-Warte, `--recordings-path`, Update/Status/Uninstall und
-Fehlerpfade. Voraussetzung: `bash`, `unshare`, `python3` mit PyYAML.
+ISO-/Slug-Auflösung und Dedupe, `--free-tv-world`, m3u.codes-Listen inkl.
+`all`/`none`, eigene URLs, EPG-Mapping, Manifest-Cleanup), Pull/Up,
+Health-Warte, `--recordings-path`, Update/Status/Uninstall und Fehlerpfade.
+Voraussetzung: `bash`, `unshare`, `python3` mit PyYAML.
 
 Projektstruktur:
 

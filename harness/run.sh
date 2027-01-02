@@ -659,6 +659,7 @@ assert_out "--free-tv-countries"
 assert_out "--free-tv-world"
 assert_out "--m3u-url"
 assert_out "--epg-url"
+assert_out "--m3u-codes"
 run_case timeout 60 "$MK/mock-runner.sh" --bogus
 assert_exit 1 "$LAST_RC"
 assert_out "Unbekannte Option: --bogus"
@@ -707,6 +708,12 @@ run_case timeout 60 "$MK/mock-runner.sh" --free-tv-countries "../etc"
 assert_exit 1 "$LAST_RC"; assert_out "Ungültiger Free-TV-Ländercode"
 run_case timeout 60 "$MK/mock-runner.sh" --free-tv-countries "de,au;rm"
 assert_exit 1 "$LAST_RC"; assert_out "Ungültiger Free-TV-Ländercode"
+run_case timeout 60 "$MK/mock-runner.sh" --m3u-codes ""
+assert_exit 1 "$LAST_RC"; assert_out "Leere m3u.codes-Liste"
+run_case timeout 60 "$MK/mock-runner.sh" --m3u-codes foo
+assert_exit 1 "$LAST_RC"; assert_out "Ungültige m3u.codes-Liste: 'foo'"
+run_case timeout 60 "$MK/mock-runner.sh" --m3u-codes all,world
+assert_exit 1 "$LAST_RC"; assert_out "'all' bitte allein angeben"
 
 t "Ohne Proxmox (pct fehlt)"
 reset_state
@@ -868,7 +875,7 @@ assert_out "Container:   214 (tvrecorder)"
 assert_out "Status:      running"
 assert_out "Dispatcharr: http://10.120.5.42:9191  (HTTP 200)"
 assert_out "Jellyfin:    http://10.120.5.42:8096  (HTTP 200)"
-assert_out "Quellen:     iptv-org=de, free-tv=keine, eigene M3U: 0, eigene EPG: 0"
+assert_out "Quellen:     iptv-org=de, free-tv=keine, m3u-codes=keine, eigene M3U: 0, eigene EPG: 0"
 assert_out "dispatcharr running"
 assert_out "jellyfin running"
 
@@ -1200,6 +1207,44 @@ assert_out "M3U (free-tv AU) nicht ladbar"
 assert_out "INSTALLATION ERFOLGREICH"
 assert_no_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-au.m3u"
 
+t "m3u.codes nativ (--m3u-codes world)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none --m3u-codes world
+assert_exit 0 "$LAST_RC"
+assert_out "M3U vorgeladen: /data/m3us/m3ucodes-world.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/m3ucodes-world.m3u"
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^M3U_CODES=world$"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.preseed-manifest" "m3us/m3ucodes-world.m3u"
+assert_calls_eq 1 "m3u.codes/playlists/world.m3u"
+
+t "m3u.codes nativ (--m3u-codes all)"
+reset_state
+run_case timeout 60 "$MK/mock-runner.sh" --countries none --m3u-codes all
+assert_exit 0 "$LAST_RC"
+for n in world spanish brazil arabic football foot; do
+    assert_out "M3U vorgeladen: /data/m3us/m3ucodes-${n}.m3u"
+    assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/m3ucodes-${n}.m3u"
+    assert_fcontains "$MOCKROOT/opt/tvrecorder/.preseed-manifest" "m3us/m3ucodes-${n}.m3u"
+done
+assert_fregex "$MOCKROOT/opt/tvrecorder/.env" "^M3U_CODES=world,spanish,brazil,arabic,football,foot$"
+assert_calls_eq 1 "m3u.codes/playlists/football.m3u"
+
+t "m3u.codes deaktivieren (--m3u-codes none) räumt Dateien auf"
+reset_state
+echo "214 running tvrecorder" >> "$HS/ct_list"; echo "running" > "$HS/ct_214.status"; echo "tvrecorder" > "$HS/ct_214.hostname"
+BASE="$MOCKROOT/opt/tvrecorder"
+mkdir -p "$BASE/data/dispatcharr/m3us"
+printf 'DISPATCHARR_PORT=9191\nJELLYFIN_PORT=8096\nTZ=Europe/Berlin\nIPTV_COUNTRIES=none\nM3U_CODES=world,football\n' > "$BASE/.env"
+echo old > "$BASE/data/dispatcharr/m3us/m3ucodes-world.m3u"
+echo old > "$BASE/data/dispatcharr/m3us/m3ucodes-football.m3u"
+printf 'm3us/m3ucodes-world.m3u\nm3us/m3ucodes-football.m3u\n' > "$BASE/.preseed-manifest"
+run_case timeout 60 "$MK/mock-runner.sh" --update --m3u-codes none
+assert_exit 0 "$LAST_RC"
+assert_out "Alte vorgeladene Datei entfernt: /data/m3us/m3ucodes-world.m3u"
+assert_no_file "$BASE/data/dispatcharr/m3us/m3ucodes-world.m3u"
+assert_no_file "$BASE/data/dispatcharr/m3us/m3ucodes-football.m3u"
+assert_fregex "$BASE/.env" "^M3U_CODES=$"
+
 t "Update übernimmt gespeicherte Quellen aus .env"
 reset_state
 echo "214 running tvrecorder" >> "$HS/ct_list"; echo "running" > "$HS/ct_214.status"; echo "tvrecorder" > "$HS/ct_214.hostname"
@@ -1211,6 +1256,7 @@ TZ=Europe/Berlin
 IPTV_COUNTRIES=de,at
 FREE_TV_COUNTRIES=au
 FREE_TV_WORLD=1
+M3U_CODES=football
 CUSTOM_M3U_URLS=https://custom.example/persist.m3u
 CUSTOM_EPG_URLS=https://custom.example/guide.xml.gz
 EOF
@@ -1223,6 +1269,7 @@ assert_out "EPG vorgeladen: /data/epgs/epg_ripper_AT1.xml.gz"
 assert_out "M3U vorgeladen: /data/m3us/freetv-au.m3u"
 assert_out "EPG vorgeladen: /data/epgs/epg_ripper_AU1.xml.gz"
 assert_out "M3U vorgeladen: /data/m3us/freetv-world.m3u"
+assert_out "M3U vorgeladen: /data/m3us/m3ucodes-football.m3u"
 assert_out "M3U vorgeladen: /data/m3us/custom-m3u-1.m3u"
 assert_out "EPG vorgeladen: /data/epgs/custom-epg-1.xml.gz"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/iptv-org-at.m3u"
@@ -1230,11 +1277,13 @@ assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AT1.xml.g
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-au.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/epg_ripper_AU1.xml.gz"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/freetv-world.m3u"
+assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/m3ucodes-football.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/m3us/custom-m3u-1.m3u"
 assert_file "$MOCKROOT/opt/tvrecorder/data/dispatcharr/epgs/custom-epg-1.xml.gz"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "IPTV_COUNTRIES=de,at"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "FREE_TV_COUNTRIES=au"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "FREE_TV_WORLD=1"
+assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "M3U_CODES=football"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_M3U_URLS=https://custom.example/persist.m3u"
 assert_fcontains "$MOCKROOT/opt/tvrecorder/.env" "CUSTOM_EPG_URLS=https://custom.example/guide.xml.gz"
 assert_calls_eq 0 "pct create"

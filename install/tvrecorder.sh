@@ -73,6 +73,9 @@ COUNTRIES_SET=0
 FREE_TV_COUNTRIES=""
 FREE_TV_SET=0
 FREE_TV_WORLD=0
+M3U_CODES=""
+M3U_CODES_SET=0
+M3U_CODES_OFF=0
 CUSTOM_M3U_URLS=()
 CUSTOM_M3U_SET=0
 CUSTOM_EPG_URLS=()
@@ -176,6 +179,9 @@ Optionen:
                          (freetv-world.m3u; kein automatisches EPG)
   --m3u-url <url>        Eigene M3U-Playlist zusätzlich vorladen (mehrfach erlaubt)
   --epg-url <url>        Eigene XMLTV-EPG-Quelle zusätzlich vorladen (mehrfach erlaubt)
+  --m3u-codes <liste>    m3u.codes-Listen nativ vorladen: world, spanish,
+                         brazil, arabic, football, foot oder "all"
+                         (kommagetrennt; "none" zum Deaktivieren)
 
 Modi:
   --update               Stack/Compose aktualisieren (Daten + Aufnahmen bleiben)
@@ -244,6 +250,35 @@ normalize_free_tv_countries() {
     FREE_TV_COUNTRIES="$out"
 }
 
+normalize_m3u_codes() {
+    local raw token out="" sep=""
+    local -a parts=()
+    local -A seen=()
+    raw="$(printf '%s' "${M3U_CODES:-}" | tr -d '[:space:]')"
+    [ -n "$raw" ] || die "Leere m3u.codes-Liste – z. B. --m3u-codes world,football oder all"
+    raw="${raw,,}"
+    case "$raw" in
+        none) M3U_CODES=""; M3U_CODES_OFF=1; return 0 ;;
+        all) M3U_CODES_OFF=0; M3U_CODES="world,spanish,brazil,arabic,football,foot"; return 0 ;;
+    esac
+    IFS=',' read -r -a parts <<< "$raw"
+    for token in "${parts[@]}"; do
+        case "$token" in
+            world|spanish|brazil|arabic|football|foot) ;;
+            all) die "'all' bitte allein angeben (nicht mit anderen m3u.codes-Listen kombinieren)" ;;
+            *) die "Ungültige m3u.codes-Liste: '${token}' (world, spanish, brazil, arabic, football, foot, all oder none)" ;;
+        esac
+        if [ -z "${seen[$token]+x}" ]; then
+            seen[$token]=1
+            out+="${sep}${token}"
+            sep=","
+        fi
+    done
+    [ -n "$out" ] || die "Leere m3u.codes-Liste – z. B. --m3u-codes world,football oder all"
+    M3U_CODES_OFF=0
+    M3U_CODES="$out"
+}
+
 validate_url_list() { # ART URL…
     local kind="$1"; shift
     local url count=0
@@ -269,6 +304,9 @@ validate_args() {
     normalize_countries
     if [ "$FREE_TV_SET" -eq 1 ] || [ -n "$FREE_TV_COUNTRIES" ]; then
         normalize_free_tv_countries
+    fi
+    if [ "$M3U_CODES_OFF" -eq 0 ] && { [ "$M3U_CODES_SET" -eq 1 ] || [ -n "$M3U_CODES" ]; }; then
+        normalize_m3u_codes
     fi
     validate_url_list "M3U" ${CUSTOM_M3U_URLS[@]+"${CUSTOM_M3U_URLS[@]}"}
     validate_url_list "EPG" ${CUSTOM_EPG_URLS[@]+"${CUSTOM_EPG_URLS[@]}"}
@@ -346,6 +384,7 @@ parse_args() {
       --free-tv-world)   FREE_TV_WORLD=1; args=("${args[@]:1}") ;;
       --m3u-url)         CUSTOM_M3U_URLS+=("${args[1]:-}"); CUSTOM_M3U_SET=1; args=("${args[@]:2}") ;;
       --epg-url)         CUSTOM_EPG_URLS+=("${args[1]:-}"); CUSTOM_EPG_SET=1; args=("${args[@]:2}") ;;
+      --m3u-codes)       M3U_CODES="${args[1]:-}"; M3U_CODES_SET=1; args=("${args[@]:2}") ;;
       --update)          MODE="update"; args=("${args[@]:1}") ;;
       --uninstall)       MODE="uninstall"; args=("${args[@]:1}") ;;
       --status)          MODE="status"; args=("${args[@]:1}") ;;
@@ -586,6 +625,7 @@ push_and_run_inner() { # CT-ID
       IPTV_COUNTRIES="$IPTV_COUNTRIES" \
       FREE_TV_COUNTRIES="$FREE_TV_COUNTRIES" \
       FREE_TV_WORLD="$FREE_TV_WORLD" \
+      M3U_CODES="$M3U_CODES" \
       CUSTOM_M3U_URLS="$m3u_env" \
       CUSTOM_EPG_URLS="$epg_env" \
       bash -c "set -o pipefail; bash /root/tvrecorder-inner.sh 2>&1 | tee /var/log/tvrecorder-setup.log"
@@ -683,6 +723,9 @@ print_summary() {
   fi
   if [ -n "$FREE_TV_COUNTRIES" ] || [ "$FREE_TV_WORLD" = "1" ]; then
     echo "         Free-TV/IPTV: ${ftv_label} (M3U: playlists/playlist_<slug>.m3u8; EPG: epgshare01, soweit bekannt)"
+  fi
+  if [ -n "$M3U_CODES" ]; then
+    echo "         m3u.codes: ${M3U_CODES} (playlists/<name>.m3u → m3ucodes-<name>.m3u; kein Auto-EPG)"
   fi
   if [ ${#CUSTOM_M3U_URLS[@]} -gt 0 ] || [ ${#CUSTOM_EPG_URLS[@]} -gt 0 ]; then
     echo "         Eigene Quellen: ${#CUSTOM_M3U_URLS[@]} M3U, ${#CUSTOM_EPG_URLS[@]} EPG (URLs in /opt/tvrecorder/.env)"
@@ -811,6 +854,8 @@ apply_env_defaults() { # CT-ID – nicht explizit gesetzte Ports/TZ/Quellen aus 
           CUSTOM_EPG_URLS=()
           for u in ${urls[@]+"${urls[@]}"}; do [ -n "$u" ] && CUSTOM_EPG_URLS+=("$u"); done
         fi ;;
+      M3U_CODES)
+        if [ "$M3U_CODES_SET" -eq 0 ] && [ -n "$val" ]; then M3U_CODES="$val"; M3U_CODES_OFF=0; fi ;;
     esac
   done <<< "$dump"
   return 0
@@ -865,7 +910,7 @@ do_status() {
   echo "Aufnahmen:   ${APP_DIR}/recordings"
   ftv_label="${FREE_TV_COUNTRIES:-keine}"
   if [ "$FREE_TV_WORLD" = "1" ]; then ftv_label="${ftv_label}+world"; fi
-  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, free-tv=${ftv_label}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
+  echo "Quellen:     iptv-org=${IPTV_COUNTRIES}, free-tv=${ftv_label}, m3u-codes=${M3U_CODES:-keine}, eigene M3U: ${#CUSTOM_M3U_URLS[@]}, eigene EPG: ${#CUSTOM_EPG_URLS[@]}"
   if [ -n "$ps_out" ]; then
     echo "Dienste:"
     printf '%s\n' "$ps_out" | sed 's/^/  /'
